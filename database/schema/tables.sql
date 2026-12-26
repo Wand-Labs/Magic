@@ -37,32 +37,6 @@ BEGIN
 END
 $_$;
 
-CREATE TABLE api_webhooks (
-    id bigint NOT NULL,
-    customer_id bigint NOT NULL,
-    token_id bigint NOT NULL,
-    url character varying(2048) NOT NULL,
-    secret text NOT NULL,
-    events json NOT NULL,
-    meta_ids json NOT NULL,
-    is_active boolean DEFAULT true NOT NULL,
-    failure_count integer DEFAULT 0 NOT NULL,
-    last_delivered_at timestamp(0) without time zone,
-    last_failed_at timestamp(0) without time zone,
-    last_error character varying(500),
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE api_webhooks_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE api_webhooks_id_seq OWNED BY api_webhooks.id;
-
 CREATE TABLE autonumbers (
     id bigint NOT NULL,
     table_name character varying(64) NOT NULL,
@@ -82,88 +56,6 @@ CREATE SEQUENCE autonumbers_id_seq
     CACHE 1;
 
 ALTER SEQUENCE autonumbers_id_seq OWNED BY autonumbers.id;
-
-CREATE TABLE bank_accounts (
-    id bigint NOT NULL,
-    integration_id bigint,
-    account_number character varying(64) NOT NULL,
-    iban character varying(64),
-    currency character varying(3),
-    name character varying(255),
-    is_active boolean DEFAULT true NOT NULL,
-    read_until date,
-    last_read_at timestamp(0) without time zone,
-    last_error text,
-    last_error_at timestamp(0) without time zone,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone,
-    bank_name character varying(255),
-    import_map json
-);
-
-CREATE SEQUENCE bank_accounts_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE bank_accounts_id_seq OWNED BY bank_accounts.id;
-
-CREATE TABLE bank_match_rules (
-    id bigint NOT NULL,
-    name character varying(255) NOT NULL,
-    meta_id bigint NOT NULL,
-    reference_field character varying(64) NOT NULL,
-    amount_field character varying(64) NOT NULL,
-    set_field character varying(64) NOT NULL,
-    set_value character varying(255) NOT NULL,
-    is_active boolean DEFAULT true NOT NULL,
-    created_by bigint,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE bank_match_rules_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE bank_match_rules_id_seq OWNED BY bank_match_rules.id;
-
-CREATE TABLE bank_transactions (
-    id bigint NOT NULL,
-    bank_account_id bigint NOT NULL,
-    bank_ref character varying(64) NOT NULL,
-    posted_at timestamp(0) without time zone,
-    direction character varying(3) NOT NULL,
-    amount numeric(18,2) NOT NULL,
-    currency character varying(3),
-    balance numeric(18,2),
-    description text,
-    counterparty_name character varying(255),
-    counterparty_account character varying(64),
-    raw json,
-    matched_rule_id bigint,
-    matched_meta_id bigint,
-    matched_record_id bigint,
-    matched_previous text,
-    matched_at timestamp(0) without time zone,
-    matched_by bigint,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE bank_transactions_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE bank_transactions_id_seq OWNED BY bank_transactions.id;
 
 CREATE TABLE cache (
     key character varying(255) NOT NULL,
@@ -257,33 +149,6 @@ CREATE SEQUENCE chat_messages_id_seq
 
 ALTER SEQUENCE chat_messages_id_seq OWNED BY chat_messages.id;
 
-CREATE TABLE chat_posts (
-    id bigint NOT NULL,
-    integration_id bigint,
-    chat character varying(255),
-    text text NOT NULL,
-    status character varying(16) DEFAULT 'queued'::character varying NOT NULL,
-    attempts smallint DEFAULT '0'::smallint NOT NULL,
-    provider character varying(48),
-    provider_id character varying(255),
-    error text,
-    source character varying(64),
-    record_table character varying(64),
-    record_id bigint,
-    sent_at timestamp(0) without time zone,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE chat_posts_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE chat_posts_id_seq OWNED BY chat_posts.id;
-
 CREATE TABLE chats (
     id bigint NOT NULL,
     type character varying(10) NOT NULL,
@@ -292,8 +157,7 @@ CREATE TABLE chats (
     created_by bigint,
     last_message_at timestamp(0) without time zone,
     created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone,
-    social_contact_id bigint
+    updated_at timestamp(0) without time zone
 );
 
 CREATE SEQUENCE chats_id_seq
@@ -1823,38 +1687,6 @@ CREATE SEQUENCE cx_service_jobs_id_seq
 
 ALTER SEQUENCE cx_service_jobs_id_seq OWNED BY cx_service_jobs.id;
 
-CREATE TABLE design_imports (
-    id bigint NOT NULL,
-    uid character varying(40) NOT NULL,
-    integration_id bigint,
-    provider character varying(20) NOT NULL,
-    source_key character varying(200) NOT NULL,
-    source_node character varying(200),
-    source_url character varying(1000),
-    name character varying(255) NOT NULL,
-    format character varying(8) NOT NULL,
-    scale numeric(4,2),
-    path character varying(255) NOT NULL,
-    mime character varying(60) NOT NULL,
-    size integer DEFAULT 0 NOT NULL,
-    width integer,
-    height integer,
-    synced_at timestamp(0) without time zone,
-    last_error text,
-    created_by bigint,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE design_imports_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE design_imports_id_seq OWNED BY design_imports.id;
-
 CREATE TABLE eam_accounts (
     id bigint NOT NULL,
     code character varying(255) NOT NULL,
@@ -2192,42 +2024,6 @@ CREATE SEQUENCE eam_work_orders_id_seq
 
 ALTER SEQUENCE eam_work_orders_id_seq OWNED BY eam_work_orders.id;
 
-CREATE TABLE ebarimt_receipts (
-    id bigint NOT NULL,
-    integration_id bigint,
-    meta_id bigint NOT NULL,
-    record_id character varying(64) NOT NULL,
-    type character varying(16) NOT NULL,
-    customer_tin character varying(14),
-    customer_name character varying(255),
-    consumer_no character varying(16),
-    total_amount numeric(18,2) NOT NULL,
-    total_vat numeric(18,2) DEFAULT '0'::numeric NOT NULL,
-    total_city_tax numeric(18,2) DEFAULT '0'::numeric NOT NULL,
-    payment_code character varying(16) DEFAULT 'CASH'::character varying NOT NULL,
-    status character varying(16) DEFAULT 'issued'::character varying NOT NULL,
-    receipt_id character varying(40),
-    lottery character varying(32),
-    qr_data text,
-    receipt_date character varying(32),
-    items json,
-    error text,
-    returned_at timestamp(0) without time zone,
-    returned_by bigint,
-    created_by bigint,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE ebarimt_receipts_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE ebarimt_receipts_id_seq OWNED BY ebarimt_receipts.id;
-
 CREATE TABLE escrow_entries (
     id bigint NOT NULL,
     contract_id bigint NOT NULL,
@@ -2287,30 +2083,6 @@ CREATE SEQUENCE failed_jobs_id_seq
     CACHE 1;
 
 ALTER SEQUENCE failed_jobs_id_seq OWNED BY failed_jobs.id;
-
-CREATE TABLE integrations (
-    id bigint NOT NULL,
-    provider character varying(32) NOT NULL,
-    name character varying(255) NOT NULL,
-    is_active boolean DEFAULT true NOT NULL,
-    settings json,
-    secrets text,
-    last_used_at timestamp(0) without time zone,
-    last_error text,
-    last_error_at timestamp(0) without time zone,
-    created_by bigint,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE integrations_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE integrations_id_seq OWNED BY integrations.id;
 
 CREATE TABLE job_batches (
     id character varying(255) NOT NULL,
@@ -3288,14 +3060,6 @@ CREATE TABLE metas (
     before_save_expression_string text,
     after_save_expression_string text,
     var_fnc_expression_string text,
-    service_url character varying(2048),
-    service_headers text,
-    service_query text,
-    service_list_path character varying(255),
-    service_total_path character varying(255),
-    service_record_path character varying(255),
-    service_update_method character varying(10),
-    service_list_body text,
     is_log boolean DEFAULT false NOT NULL,
     is_public boolean DEFAULT false NOT NULL,
     image_path character varying(255),
@@ -3388,41 +3152,6 @@ CREATE SEQUENCE patches_id_seq
     CACHE 1;
 
 ALTER SEQUENCE patches_id_seq OWNED BY patches.id;
-
-CREATE TABLE payment_requests (
-    id bigint NOT NULL,
-    integration_id bigint NOT NULL,
-    meta_id bigint NOT NULL,
-    record_id character varying(64) NOT NULL,
-    amount numeric(18,2) NOT NULL,
-    currency character varying(3) DEFAULT 'MNT'::character varying NOT NULL,
-    description character varying(255),
-    status character varying(16) DEFAULT 'pending'::character varying NOT NULL,
-    provider character varying(32) NOT NULL,
-    invoice_id character varying(128),
-    qr_text text,
-    qr_image text,
-    pay_url character varying(255),
-    app_links json,
-    callback_token character varying(64) NOT NULL,
-    paid_amount numeric(18,2),
-    provider_payment_id character varying(128),
-    paid_at timestamp(0) without time zone,
-    checked_at timestamp(0) without time zone,
-    error text,
-    created_by bigint,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE payment_requests_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE payment_requests_id_seq OWNED BY payment_requests.id;
 
 CREATE TABLE payments (
     id bigint NOT NULL,
@@ -3925,31 +3654,6 @@ CREATE TABLE sessions (
     last_activity integer NOT NULL
 );
 
-CREATE TABLE sheet_syncs (
-    id bigint NOT NULL,
-    meta_id bigint NOT NULL,
-    integration_id bigint NOT NULL,
-    spreadsheet_id character varying(128) NOT NULL,
-    sheet_name character varying(100) NOT NULL,
-    mode character varying(16) DEFAULT 'replace'::character varying NOT NULL,
-    schedule character varying(16),
-    last_synced_at timestamp(0) without time zone,
-    last_rows integer,
-    last_error text,
-    created_by bigint,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE sheet_syncs_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE sheet_syncs_id_seq OWNED BY sheet_syncs.id;
-
 CREATE TABLE site_domains (
     id bigint NOT NULL,
     site_meta_id bigint NOT NULL,
@@ -4011,33 +3715,6 @@ CREATE SEQUENCE site_visits_id_seq
 
 ALTER SEQUENCE site_visits_id_seq OWNED BY site_visits.id;
 
-CREATE TABLE sms_messages (
-    id bigint NOT NULL,
-    to_number character varying(32) NOT NULL,
-    body text NOT NULL,
-    status character varying(16) DEFAULT 'queued'::character varying NOT NULL,
-    send_before timestamp(0) without time zone,
-    attempts smallint DEFAULT '0'::smallint NOT NULL,
-    provider character varying(32),
-    provider_id character varying(255),
-    error text,
-    source character varying(64),
-    record_table character varying(64),
-    record_id bigint,
-    sent_at timestamp(0) without time zone,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE sms_messages_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE sms_messages_id_seq OWNED BY sms_messages.id;
-
 CREATE TABLE social_accounts (
     id bigint NOT NULL,
     user_id bigint NOT NULL,
@@ -4056,29 +3733,6 @@ CREATE SEQUENCE social_accounts_id_seq
     CACHE 1;
 
 ALTER SEQUENCE social_accounts_id_seq OWNED BY social_accounts.id;
-
-CREATE TABLE social_contacts (
-    id bigint NOT NULL,
-    integration_id bigint NOT NULL,
-    platform character varying(16) NOT NULL,
-    sender_id character varying(64) NOT NULL,
-    name character varying(255),
-    username character varying(255),
-    picture text,
-    chat_id bigint,
-    last_incoming_at timestamp(0) without time zone,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE social_contacts_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE social_contacts_id_seq OWNED BY social_contacts.id;
 
 CREATE TABLE tags (
     id bigint NOT NULL,
@@ -4232,28 +3886,6 @@ CREATE SEQUENCE translations_id_seq
     CACHE 1;
 
 ALTER SEQUENCE translations_id_seq OWNED BY translations.id;
-
-CREATE TABLE user_integrations (
-    id bigint NOT NULL,
-    user_id bigint NOT NULL,
-    provider character varying(32) NOT NULL,
-    settings json,
-    secrets text,
-    last_used_at timestamp(0) without time zone,
-    last_error text,
-    last_error_at timestamp(0) without time zone,
-    created_at timestamp(0) without time zone,
-    updated_at timestamp(0) without time zone
-);
-
-CREATE SEQUENCE user_integrations_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE user_integrations_id_seq OWNED BY user_integrations.id;
 
 CREATE TABLE user_notifications (
     id bigint NOT NULL,
@@ -4469,15 +4101,7 @@ CREATE SEQUENCE widgets_id_seq
 
 ALTER SEQUENCE widgets_id_seq OWNED BY widgets.id;
 
-ALTER TABLE ONLY api_webhooks ALTER COLUMN id SET DEFAULT nextval('api_webhooks_id_seq'::regclass);
-
 ALTER TABLE ONLY autonumbers ALTER COLUMN id SET DEFAULT nextval('autonumbers_id_seq'::regclass);
-
-ALTER TABLE ONLY bank_accounts ALTER COLUMN id SET DEFAULT nextval('bank_accounts_id_seq'::regclass);
-
-ALTER TABLE ONLY bank_match_rules ALTER COLUMN id SET DEFAULT nextval('bank_match_rules_id_seq'::regclass);
-
-ALTER TABLE ONLY bank_transactions ALTER COLUMN id SET DEFAULT nextval('bank_transactions_id_seq'::regclass);
 
 ALTER TABLE ONLY cal_events ALTER COLUMN id SET DEFAULT nextval('cal_events_id_seq'::regclass);
 
@@ -4486,8 +4110,6 @@ ALTER TABLE ONLY cal_rooms ALTER COLUMN id SET DEFAULT nextval('cal_rooms_id_seq
 ALTER TABLE ONLY chat_members ALTER COLUMN id SET DEFAULT nextval('chat_members_id_seq'::regclass);
 
 ALTER TABLE ONLY chat_messages ALTER COLUMN id SET DEFAULT nextval('chat_messages_id_seq'::regclass);
-
-ALTER TABLE ONLY chat_posts ALTER COLUMN id SET DEFAULT nextval('chat_posts_id_seq'::regclass);
 
 ALTER TABLE ONLY chats ALTER COLUMN id SET DEFAULT nextval('chats_id_seq'::regclass);
 
@@ -4623,8 +4245,6 @@ ALTER TABLE ONLY cx_invoices ALTER COLUMN id SET DEFAULT nextval('cx_invoices_id
 
 ALTER TABLE ONLY cx_service_jobs ALTER COLUMN id SET DEFAULT nextval('cx_service_jobs_id_seq'::regclass);
 
-ALTER TABLE ONLY design_imports ALTER COLUMN id SET DEFAULT nextval('design_imports_id_seq'::regclass);
-
 ALTER TABLE ONLY eam_accounts ALTER COLUMN id SET DEFAULT nextval('eam_accounts_id_seq'::regclass);
 
 ALTER TABLE ONLY eam_asset_transactions ALTER COLUMN id SET DEFAULT nextval('eam_asset_transactions_id_seq'::regclass);
@@ -4653,15 +4273,11 @@ ALTER TABLE ONLY eam_work_order_parts ALTER COLUMN id SET DEFAULT nextval('eam_w
 
 ALTER TABLE ONLY eam_work_orders ALTER COLUMN id SET DEFAULT nextval('eam_work_orders_id_seq'::regclass);
 
-ALTER TABLE ONLY ebarimt_receipts ALTER COLUMN id SET DEFAULT nextval('ebarimt_receipts_id_seq'::regclass);
-
 ALTER TABLE ONLY escrow_entries ALTER COLUMN id SET DEFAULT nextval('escrow_entries_id_seq'::regclass);
 
 ALTER TABLE ONLY exchange_rates ALTER COLUMN id SET DEFAULT nextval('exchange_rates_id_seq'::regclass);
 
 ALTER TABLE ONLY failed_jobs ALTER COLUMN id SET DEFAULT nextval('failed_jobs_id_seq'::regclass);
-
-ALTER TABLE ONLY integrations ALTER COLUMN id SET DEFAULT nextval('integrations_id_seq'::regclass);
 
 ALTER TABLE ONLY jobs ALTER COLUMN id SET DEFAULT nextval('jobs_id_seq'::regclass);
 
@@ -4757,8 +4373,6 @@ ALTER TABLE ONLY patch_metas ALTER COLUMN id SET DEFAULT nextval('patch_metas_id
 
 ALTER TABLE ONLY patches ALTER COLUMN id SET DEFAULT nextval('patches_id_seq'::regclass);
 
-ALTER TABLE ONLY payment_requests ALTER COLUMN id SET DEFAULT nextval('payment_requests_id_seq'::regclass);
-
 ALTER TABLE ONLY payments ALTER COLUMN id SET DEFAULT nextval('payments_id_seq'::regclass);
 
 ALTER TABLE ONLY personal_access_tokens ALTER COLUMN id SET DEFAULT nextval('personal_access_tokens_id_seq'::regclass);
@@ -4805,19 +4419,13 @@ ALTER TABLE ONLY school_visit_requests ALTER COLUMN id SET DEFAULT nextval('scho
 
 ALTER TABLE ONLY session_values ALTER COLUMN id SET DEFAULT nextval('session_values_id_seq'::regclass);
 
-ALTER TABLE ONLY sheet_syncs ALTER COLUMN id SET DEFAULT nextval('sheet_syncs_id_seq'::regclass);
-
 ALTER TABLE ONLY site_domains ALTER COLUMN id SET DEFAULT nextval('site_domains_id_seq'::regclass);
 
 ALTER TABLE ONLY site_releases ALTER COLUMN id SET DEFAULT nextval('site_releases_id_seq'::regclass);
 
 ALTER TABLE ONLY site_visits ALTER COLUMN id SET DEFAULT nextval('site_visits_id_seq'::regclass);
 
-ALTER TABLE ONLY sms_messages ALTER COLUMN id SET DEFAULT nextval('sms_messages_id_seq'::regclass);
-
 ALTER TABLE ONLY social_accounts ALTER COLUMN id SET DEFAULT nextval('social_accounts_id_seq'::regclass);
-
-ALTER TABLE ONLY social_contacts ALTER COLUMN id SET DEFAULT nextval('social_contacts_id_seq'::regclass);
 
 ALTER TABLE ONLY tags ALTER COLUMN id SET DEFAULT nextval('tags_id_seq'::regclass);
 
@@ -4834,8 +4442,6 @@ ALTER TABLE ONLY tender_kpis ALTER COLUMN id SET DEFAULT nextval('tender_kpis_id
 ALTER TABLE ONLY tenders ALTER COLUMN id SET DEFAULT nextval('tenders_id_seq'::regclass);
 
 ALTER TABLE ONLY translations ALTER COLUMN id SET DEFAULT nextval('translations_id_seq'::regclass);
-
-ALTER TABLE ONLY user_integrations ALTER COLUMN id SET DEFAULT nextval('user_integrations_id_seq'::regclass);
 
 ALTER TABLE ONLY user_notifications ALTER COLUMN id SET DEFAULT nextval('user_notifications_id_seq'::regclass);
 

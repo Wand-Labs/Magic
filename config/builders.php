@@ -38,7 +38,5 @@ return [
         'query_string', 'is_public', 'is_open',
         'load_expression_string', 'event_expression_string', 'before_save_expression_string',
         'after_save_expression_string', 'var_fnc_expression_string',
-        'service_url', 'service_headers', 'service_query', 'service_list_body', 'service_list_path',
-        'service_total_path', 'service_record_path', 'service_update_method',
-    ],
+        ],
 ];

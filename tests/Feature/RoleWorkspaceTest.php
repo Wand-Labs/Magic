@@ -89,7 +89,7 @@ class RoleWorkspaceTest extends TestCase
         $this->putJson("/api/roles/{$admin->id}/users", ['user_ids' => []])->assertUnprocessable();
     }
 
-    public function test_abilities_on_metas_are_set_for_the_role_with_versions_and_log(): void
+    public function test_abilities_on_metas_are_set_for_the_role_with_a_log_and_no_version(): void
     {
         $grid = $this->metaId('proc_items_grid');
         $person = User::factory()->create();
@@ -97,7 +97,7 @@ class RoleWorkspaceTest extends TestCase
 
         $this->putJson("/api/roles/{$this->clerk->id}/metas", ['rows' => [['meta_id' => $grid, 'can_view' => true, 'can_create' => true]]])->assertOk();
         $this->assertDatabaseHas('meta_permissions', ['meta_id' => $grid, 'role_id' => $this->clerk->id, 'can_view' => true, 'can_create' => true, 'can_edit' => false]);
-        $this->assertSame(1, MetaVersion::where('meta_id', $grid)->count());
+        $this->assertSame(0, MetaVersion::where('meta_id', $grid)->count());
 
         $entry = $this->log()[0];
         $this->assertSame('metas', $entry['action']);

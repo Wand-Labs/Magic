@@ -5,21 +5,15 @@ use App\Models\CustomerUser;
 use App\Models\Role;
 use App\Models\Schedule as ScheduleModel;
 use App\Models\User;
-use App\Support\Banks;
-use App\Support\ChatPosts;
 use App\Support\Contents;
 use App\Support\CoreStructure;
 use App\Support\Customers;
 use App\Support\CustomerSchema;
 use App\Support\DbDialect;
 use App\Support\DefaultMetas;
-use App\Support\EBarimtReceipts;
 use App\Support\ExchangeRates;
 use App\Support\PasswordLinks;
-use App\Support\RecordPayments;
 use App\Support\ScheduledForms;
-use App\Support\SheetSyncs;
-use App\Support\Sms;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -58,59 +52,13 @@ Artisan::command('forms:run-scheduled {code? : Run this schedule now, due or not
 
 Schedule::command('customers:each forms:run-scheduled')->everyMinute()->withoutOverlapping()->onOneServer();
 
-/** Sends the queued text messages (sms_messages, config/sms.php). */
-Artisan::command('sms:send', function () {
-    $counts = Sms::sendQueued();
-    $this->info("{$counts['sent']} sent, {$counts['retry']} to retry, {$counts['failed']} failed, {$counts['expired']} expired.");
-})->purpose('Send queued text messages');
-
-Schedule::command('customers:each sms:send')->everyMinute()->withoutOverlapping()->onOneServer();
-
-/** Posts the queued Telegram and Slack messages (chat_posts, App\Support\ChatPosts). */
-Artisan::command('chat:send', function () {
-    $counts = ChatPosts::sendQueued();
-    $this->info("{$counts['sent']} sent, {$counts['retry']} to retry, {$counts['failed']} failed.");
-})->purpose('Post queued chat messages');
-
-Schedule::command('customers:each chat:send')->everyMinute()->withoutOverlapping()->onOneServer();
-
-/** Sends the grids whose Google Sheets sync is due (sheet_syncs, App\Support\SheetSyncs). */
-Artisan::command('sheets:sync', function () {
-    $counts = SheetSyncs::runDue();
-    $this->info("{$counts['synced']} synced, {$counts['failed']} failed.");
-})->purpose('Send grids to Google Sheets on their schedule');
-
-Schedule::command('customers:each sheets:sync')->everyFiveMinutes()->withoutOverlapping()->onOneServer();
-
-/** Reads the bank statements and matches incoming money (App\Support\Banks, BankMatcher). */
-Artisan::command('bank:read', function () {
-    $counts = Banks::readAll();
-    $this->info("{$counts['accounts']} accounts read, {$counts['lines']} new lines, {$counts['matched']} matched, {$counts['failed']} failed.");
-})->purpose('Read bank statements and match payments');
-
-/** Pending payments on record forms, asked about in case a callback was missed (App\Support\RecordPayments). */
-Artisan::command('payments:check', function () {
-    $this->info(RecordPayments::checkPending().' paid.');
-})->purpose('Check pending record payments');
-
-Schedule::command('customers:each payments:check')->everyFiveMinutes()->withoutOverlapping()->onOneServer();
-
-/** E-barimt: PosAPI's waiting receipts sent to ebarimt.mn (it also sends by itself). */
-Artisan::command('ebarimt:send', function () {
-    $this->info(EBarimtReceipts::sendAll().' PosAPI sent.');
-})->purpose('Send waiting e-barimt receipts');
-
-Schedule::command('customers:each ebarimt:send')->hourly()->withoutOverlapping()->onOneServer();
-
 /** Mongolbank's exchange rates, fetched once and written into the company (App\Support\ExchangeRates). */
 Artisan::command('rates:mongolbank', function () {
     $this->info(ExchangeRates::readMongolbank().' rates kept.');
 })->purpose('Read Mongolbank exchange rates');
 
 // Mongolbank publishes in the late afternoon; the morning run catches a missed day.
-Schedule::command('customers:each rates:mongolbank')->twiceDaily(9, 18)->timezone(Banks::TIMEZONE)->withoutOverlapping()->onOneServer();
-
-Schedule::command('customers:each bank:read')->dailyAt('06:00')->timezone(Banks::TIMEZONE)->withoutOverlapping()->onOneServer();
+Schedule::command('customers:each rates:mongolbank')->twiceDaily(9, 18)->timezone(ExchangeRates::TIMEZONE)->withoutOverlapping()->onOneServer();
 
 /** Deletes uploads that no record holds, a day after they came: forms closed without saving. */
 Artisan::command('contents:prune', function () {

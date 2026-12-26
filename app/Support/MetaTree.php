@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  * uses (MetaTransfer::uses); a page's widgets are passed through to what they show.
  *
  * Worked out for every meta at once, so it is cached until a meta or one of its parts changes
- * (each change stamps metas.updated_at, see MetaVersions::keepBefore).
+ * (each change stamps metas.updated_at, see MetaVersions::stamp).
  */
 class MetaTree
 {

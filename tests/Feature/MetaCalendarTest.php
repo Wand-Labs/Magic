@@ -112,7 +112,8 @@ class MetaCalendarTest extends TestCase
         $this->assertSame('stylist', $this->position($copy, 'group'));
         $this->assertSame('week', DB::table('meta_calendars')->where('meta_id', $copy)->value('default_view'));
 
-        // A change, then back to the version before it.
+        // A version saved by hand, a change, then back to it.
+        $this->postJson("/api/metas/{$meta->id}/versions")->assertCreated();
         $this->putJson("/api/metas/{$meta->id}", ['json_config' => ['start_field' => 'booked_at']])->assertOk();
         $version = DB::table('meta_versions')->where('meta_id', $meta->id)->orderBy('id')->value('id');
         $this->assertNotNull($version);

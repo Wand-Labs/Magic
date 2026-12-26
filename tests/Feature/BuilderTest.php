@@ -85,7 +85,6 @@ class BuilderTest extends TestCase
             $this->postJson('/api/metas', $this->grid(['table_name' => $table]))->assertUnprocessable()->assertJsonValidationErrors('table_name');
         }
         $this->postJson('/api/metas', $this->grid(['query_string' => 'select * from users']))->assertUnprocessable()->assertJsonValidationErrors('query_string');
-        $this->postJson('/api/metas', $this->grid(['service_url' => 'https://example.com/api']))->assertUnprocessable()->assertJsonValidationErrors('service_url');
         $this->postJson('/api/metas', $this->grid(['before_save_expression_string' => 'alert(1)']))->assertUnprocessable();
         $this->postJson('/api/metas', $this->grid(['is_public' => true]))->assertUnprocessable()->assertJsonValidationErrors('is_public');
         $this->postJson('/api/metas', $this->grid(['type_id' => $this->typeId('stage_query')]))->assertUnprocessable()->assertJsonValidationErrors('type_id');

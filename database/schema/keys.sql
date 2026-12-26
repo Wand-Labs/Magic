@@ -1,27 +1,9 @@
 
-ALTER TABLE ONLY api_webhooks
-    ADD CONSTRAINT api_webhooks_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY autonumbers
     ADD CONSTRAINT autonumbers_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY autonumbers
     ADD CONSTRAINT autonumbers_table_name_column_name_prefix_suffix_unique UNIQUE (table_name, column_name, prefix, suffix);
-
-ALTER TABLE ONLY bank_accounts
-    ADD CONSTRAINT bank_accounts_integration_id_account_number_unique UNIQUE (integration_id, account_number);
-
-ALTER TABLE ONLY bank_accounts
-    ADD CONSTRAINT bank_accounts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY bank_match_rules
-    ADD CONSTRAINT bank_match_rules_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY bank_transactions
-    ADD CONSTRAINT bank_transactions_bank_account_id_bank_ref_unique UNIQUE (bank_account_id, bank_ref);
-
-ALTER TABLE ONLY bank_transactions
-    ADD CONSTRAINT bank_transactions_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY cache_locks
     ADD CONSTRAINT cache_locks_pkey PRIMARY KEY (key);
@@ -43,9 +25,6 @@ ALTER TABLE ONLY chat_members
 
 ALTER TABLE ONLY chat_messages
     ADD CONSTRAINT chat_messages_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY chat_posts
-    ADD CONSTRAINT chat_posts_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY chats
     ADD CONSTRAINT chats_direct_key_unique UNIQUE (direct_key);
@@ -380,12 +359,6 @@ ALTER TABLE ONLY cx_service_jobs
 ALTER TABLE ONLY cx_service_jobs
     ADD CONSTRAINT cx_service_jobs_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY design_imports
-    ADD CONSTRAINT design_imports_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY design_imports
-    ADD CONSTRAINT design_imports_uid_unique UNIQUE (uid);
-
 ALTER TABLE ONLY eam_accounts
     ADD CONSTRAINT eam_accounts_code_unique UNIQUE (code);
 
@@ -449,12 +422,6 @@ ALTER TABLE ONLY eam_work_orders
 ALTER TABLE ONLY eam_work_orders
     ADD CONSTRAINT eam_work_orders_wo_no_unique UNIQUE (wo_no);
 
-ALTER TABLE ONLY ebarimt_receipts
-    ADD CONSTRAINT ebarimt_receipts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY ebarimt_receipts
-    ADD CONSTRAINT ebarimt_receipts_receipt_id_unique UNIQUE (receipt_id);
-
 ALTER TABLE ONLY escrow_entries
     ADD CONSTRAINT escrow_entries_pkey PRIMARY KEY (id);
 
@@ -469,9 +436,6 @@ ALTER TABLE ONLY failed_jobs
 
 ALTER TABLE ONLY failed_jobs
     ADD CONSTRAINT failed_jobs_uuid_unique UNIQUE (uuid);
-
-ALTER TABLE ONLY integrations
-    ADD CONSTRAINT integrations_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY job_batches
     ADD CONSTRAINT job_batches_pkey PRIMARY KEY (id);
@@ -689,12 +653,6 @@ ALTER TABLE ONLY patches
 ALTER TABLE ONLY patches
     ADD CONSTRAINT patches_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY payment_requests
-    ADD CONSTRAINT payment_requests_callback_token_unique UNIQUE (callback_token);
-
-ALTER TABLE ONLY payment_requests
-    ADD CONSTRAINT payment_requests_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY payments
     ADD CONSTRAINT payments_pkey PRIMARY KEY (id);
 
@@ -809,9 +767,6 @@ ALTER TABLE ONLY session_values
 ALTER TABLE ONLY sessions
     ADD CONSTRAINT sessions_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY sheet_syncs
-    ADD CONSTRAINT sheet_syncs_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY site_domains
     ADD CONSTRAINT site_domains_host_unique UNIQUE (host);
 
@@ -827,20 +782,11 @@ ALTER TABLE ONLY site_visits
 ALTER TABLE ONLY site_visits
     ADD CONSTRAINT site_visits_site_meta_id_path_day_unique UNIQUE (site_meta_id, path, day);
 
-ALTER TABLE ONLY sms_messages
-    ADD CONSTRAINT sms_messages_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY social_accounts
     ADD CONSTRAINT social_accounts_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY social_accounts
     ADD CONSTRAINT social_accounts_provider_provider_id_unique UNIQUE (provider, provider_id);
-
-ALTER TABLE ONLY social_contacts
-    ADD CONSTRAINT social_contacts_integration_id_platform_sender_id_unique UNIQUE (integration_id, platform, sender_id);
-
-ALTER TABLE ONLY social_contacts
-    ADD CONSTRAINT social_contacts_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY tags
     ADD CONSTRAINT tags_name_unique UNIQUE (name);
@@ -880,12 +826,6 @@ ALTER TABLE ONLY translations
 
 ALTER TABLE ONLY translations
     ADD CONSTRAINT translations_table_name_row_id_field_locale_unique UNIQUE (table_name, row_id, field, locale);
-
-ALTER TABLE ONLY user_integrations
-    ADD CONSTRAINT user_integrations_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY user_integrations
-    ADD CONSTRAINT user_integrations_user_id_provider_unique UNIQUE (user_id, provider);
 
 ALTER TABLE ONLY user_notifications
     ADD CONSTRAINT user_notifications_pkey PRIMARY KEY (id);
@@ -938,16 +878,6 @@ ALTER TABLE ONLY widgets
 ALTER TABLE ONLY widgets
     ADD CONSTRAINT widgets_pkey PRIMARY KEY (id);
 
-CREATE INDEX api_webhooks_customer_id_index ON api_webhooks USING btree (customer_id);
-
-CREATE INDEX bank_accounts_integration_id_index ON bank_accounts USING btree (integration_id);
-
-CREATE INDEX bank_transactions_bank_account_id_index ON bank_transactions USING btree (bank_account_id);
-
-CREATE INDEX bank_transactions_matched_meta_id_matched_record_id_index ON bank_transactions USING btree (matched_meta_id, matched_record_id);
-
-CREATE INDEX bank_transactions_posted_at_index ON bank_transactions USING btree (posted_at);
-
 CREATE INDEX cache_expiration_index ON cache USING btree (expiration);
 
 CREATE INDEX cache_locks_expiration_index ON cache_locks USING btree (expiration);
@@ -956,15 +886,7 @@ CREATE INDEX chat_members_user_id_index ON chat_members USING btree (user_id);
 
 CREATE INDEX chat_messages_chat_id_id_index ON chat_messages USING btree (chat_id, id);
 
-CREATE INDEX chat_posts_integration_id_index ON chat_posts USING btree (integration_id);
-
-CREATE INDEX chat_posts_record_table_record_id_index ON chat_posts USING btree (record_table, record_id);
-
-CREATE INDEX chat_posts_status_index ON chat_posts USING btree (status);
-
 CREATE INDEX chats_last_message_at_index ON chats USING btree (last_message_at);
-
-CREATE INDEX chats_social_contact_id_index ON chats USING btree (social_contact_id);
 
 CREATE INDEX climb_bookings_booking_date_index ON climb_bookings USING btree (booking_date);
 
@@ -1024,8 +946,6 @@ CREATE INDEX customer_users_customer_id_index ON customer_users USING btree (cus
 
 CREATE INDEX customer_users_user_id_index ON customer_users USING btree (user_id);
 
-CREATE INDEX design_imports_provider_source_key_index ON design_imports USING btree (provider, source_key);
-
 CREATE INDEX eam_asset_transactions_asset_id_txn_type_period_index ON eam_asset_transactions USING btree (asset_id, txn_type, period);
 
 CREATE INDEX eam_audit_lines_asset_id_index ON eam_audit_lines USING btree (asset_id);
@@ -1034,13 +954,9 @@ CREATE INDEX eam_audits_location_id_index ON eam_audits USING btree (location_id
 
 CREATE INDEX eam_journal_entries_account_code_entry_date_index ON eam_journal_entries USING btree (account_code, entry_date);
 
-CREATE INDEX ebarimt_receipts_meta_id_record_id_index ON ebarimt_receipts USING btree (meta_id, record_id);
-
 CREATE INDEX exchange_rates_currency_rate_date_index ON exchange_rates USING btree (currency, rate_date);
 
 CREATE INDEX failed_jobs_connection_queue_failed_at_index ON failed_jobs USING btree (connection, queue, failed_at);
-
-CREATE INDEX integrations_provider_index ON integrations USING btree (provider);
 
 CREATE INDEX jobs_queue_index ON jobs USING btree (queue);
 
@@ -1068,12 +984,6 @@ CREATE INDEX metas_table_name_index ON metas USING btree (table_name);
 
 CREATE INDEX patch_installs_hash_index ON patch_installs USING btree (hash);
 
-CREATE INDEX payment_requests_integration_id_index ON payment_requests USING btree (integration_id);
-
-CREATE INDEX payment_requests_meta_id_record_id_index ON payment_requests USING btree (meta_id, record_id);
-
-CREATE INDEX payment_requests_status_created_at_index ON payment_requests USING btree (status, created_at);
-
 CREATE INDEX payments_status_index ON payments USING btree (status);
 
 CREATE INDEX payments_subject_type_subject_id_index ON payments USING btree (subject_type, subject_id);
@@ -1098,21 +1008,11 @@ CREATE INDEX sessions_last_activity_index ON sessions USING btree (last_activity
 
 CREATE INDEX sessions_user_id_index ON sessions USING btree (user_id);
 
-CREATE INDEX sheet_syncs_integration_id_index ON sheet_syncs USING btree (integration_id);
-
-CREATE INDEX sheet_syncs_meta_id_index ON sheet_syncs USING btree (meta_id);
-
 CREATE INDEX site_releases_param_id_publish_at_index ON site_releases USING btree (param_id, publish_at);
 
 CREATE INDEX site_releases_publish_at_index ON site_releases USING btree (publish_at);
 
 CREATE INDEX site_visits_site_meta_id_day_index ON site_visits USING btree (site_meta_id, day);
-
-CREATE INDEX sms_messages_record_table_record_id_index ON sms_messages USING btree (record_table, record_id);
-
-CREATE INDEX sms_messages_status_index ON sms_messages USING btree (status);
-
-CREATE INDEX social_contacts_chat_id_index ON social_contacts USING btree (chat_id);
 
 CREATE INDEX translations_meta_id_locale_index ON translations USING btree (meta_id, locale);
 
@@ -1121,9 +1021,6 @@ CREATE INDEX user_notifications_user_id_read_at_index ON user_notifications USIN
 CREATE INDEX wfm_status_log_workflow_meta_id_record_id_index ON wfm_status_log USING btree (workflow_meta_id, record_id);
 
 CREATE TRIGGER config_user_value_check BEFORE INSERT OR UPDATE ON config_user_value FOR EACH ROW EXECUTE FUNCTION config_user_value_check();
-
-ALTER TABLE ONLY api_webhooks
-    ADD CONSTRAINT api_webhooks_token_id_foreign FOREIGN KEY (token_id) REFERENCES personal_access_tokens(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY cal_events
     ADD CONSTRAINT cal_events_room_id_foreign FOREIGN KEY (room_id) REFERENCES cal_rooms(id);
@@ -1931,9 +1828,6 @@ ALTER TABLE ONLY tender_kpis
 
 ALTER TABLE ONLY translations
     ADD CONSTRAINT translations_meta_id_foreign FOREIGN KEY (meta_id) REFERENCES metas(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY user_integrations
-    ADD CONSTRAINT user_integrations_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY user_notifications
     ADD CONSTRAINT user_notifications_notification_meta_id_foreign FOREIGN KEY (notification_meta_id) REFERENCES metas(id) ON DELETE SET NULL;

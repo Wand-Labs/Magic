@@ -35,10 +35,7 @@ class Meta extends Model
         // A form's scripts: on load, on change, before and after save, and shared variables and functions.
         'load_expression_string', 'event_expression_string', 'before_save_expression_string',
         'after_save_expression_string', 'var_fnc_expression_string',
-        // An external REST service read and written instead of a table (see ExternalService).
-        'service_url', 'service_headers', 'service_query', 'service_list_path',
-        'service_total_path', 'service_record_path', 'service_update_method', 'service_list_body',
-    ];
+        ];
 
     /**
      * Links show inside json_config, as the screens read them. A service's headers and list body
@@ -46,8 +43,7 @@ class Meta extends Model
      */
     protected $hidden = [
         'links', 'notificationLink', 'calendar', 'gridSettings', 'formSettings', 'appSettings', 'styleRules', 'settingParams',
-        'service_headers', 'service_list_body',
-    ];
+        ];
 
     protected $casts = [
         'is_active' => 'boolean',

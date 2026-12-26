@@ -17,6 +17,8 @@ use RuntimeException;
  */
 class ExchangeRates
 {
+    public const TIMEZONE = 'Asia/Ulaanbaatar';
+
     public const SOURCE = 'mongolbank';
 
     public const MANUAL = 'manual';
@@ -38,7 +40,7 @@ class ExchangeRates
     public static function readMongolbank(): int
     {
         $last = DB::table('exchange_rates')->where('source', self::SOURCE)->max('rate_date');
-        $since = $last ? CarbonImmutable::parse($last)->subDays(3)->toDateString() : CarbonImmutable::today(Banks::TIMEZONE)->subDays(self::FIRST_DAYS)->toDateString();
+        $since = $last ? CarbonImmutable::parse($last)->subDays(3)->toDateString() : CarbonImmutable::today(self::TIMEZONE)->subDays(self::FIRST_DAYS)->toDateString();
         $rows = [];
         foreach (self::mongolbank() as $date => $rates) {
             if ($date < $since) {
@@ -113,7 +115,7 @@ class ExchangeRates
     public static function rate(string $currency, ?string $date = null): ?array
     {
         $currency = strtoupper(trim($currency));
-        $date = $date ? CarbonImmutable::parse($date)->toDateString() : CarbonImmutable::today(Banks::TIMEZONE)->toDateString();
+        $date = $date ? CarbonImmutable::parse($date)->toDateString() : CarbonImmutable::today(self::TIMEZONE)->toDateString();
         if ($currency === 'MNT') {
             return ['rate' => 1.0, 'date' => $date, 'source' => 'MNT'];
         }

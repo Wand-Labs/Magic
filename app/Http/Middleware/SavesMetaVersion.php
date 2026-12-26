@@ -14,9 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 /**
- * On the routes that change a meta or its parts: the meta is read before the request, and
- * when the request went through and changed it, how it was is kept as a version (see
- * MetaVersions::keepBefore). So a change saved over someone else's can be undone.
+ * On the routes that change a meta or its parts: when the request went through and changed
+ * the meta, it is stamped as last changed by the user. No version is saved.
  */
 class SavesMetaVersion
 {
@@ -32,9 +31,9 @@ class SavesMetaVersion
 
         if ($before !== null && $response->isSuccessful()) {
             try {
-                MetaVersions::keepBefore($before, $request->user());
+                MetaVersions::stamp($before, $request->user());
             } catch (Throwable $e) {
-                // The change itself is saved; a version that could not be kept must not undo it.
+                // The change itself is saved; a failed stamp must not undo it.
                 report($e);
             }
         }

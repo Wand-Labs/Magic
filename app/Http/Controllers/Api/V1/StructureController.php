@@ -177,7 +177,7 @@ class StructureController extends Controller
 
         foreach ($before as $snapshot) {
             try {
-                MetaVersions::keepBefore($snapshot, $user);
+                MetaVersions::stamp($snapshot, $user);
             } catch (Throwable $e) {
                 report($e);
             }

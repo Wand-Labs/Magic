@@ -27,9 +27,6 @@ class MetaVersions
     /** Columns that say when or by whom, not what: never compared. */
     private const IGNORED = ['created_at', 'updated_at', 'created_by', 'updated_by'];
 
-    /** Minutes one person's changes in a row go between automatic versions (see keepBefore). */
-    public const AUTO_EVERY = 10;
-
     /** What the meta row points at: column => [table, needed]. */
     private const META_REFS = ['type_id' => ['meta_types', true], 'ref_meta_id' => ['metas', false], 'widget_id' => ['widgets', false]];
 
@@ -152,34 +149,16 @@ class MetaVersions
         });
     }
 
-    /**
-     * After a change: keeps the meta as it was before (the snapshot) as a version, unless
-     * nothing changed or a version already holds it. Someone changing what another person
-     * left always gets one; one person's own run of changes gets one per AUTO_EVERY minutes.
-     * The meta is stamped as last changed by the user.
-     */
-    public static function keepBefore(array $before, ?User $user): ?MetaVersion
+    /** After a change: stamps the meta as last changed by the user. No version is saved. */
+    public static function stamp(array $before, ?User $user): void
     {
         $metaId = (int) $before['meta']['id'];
         $after = self::snapshot($metaId);
-        $hash = self::hash($before);
-        if ($after === null || self::hash($after) === $hash) {
-            return null;
+        if ($after === null || self::hash($after) === self::hash($before)) {
+            return;
         }
 
         DB::table('metas')->where('id', $metaId)->update(['updated_by' => $user?->id, 'updated_at' => now()]);
-
-        if (MetaVersion::where('meta_id', $metaId)->where('hash', $hash)->exists()) {
-            return null;
-        }
-        $ownRun = $user && (int) ($before['meta']['updated_by'] ?? 0) === $user->id
-            && MetaVersion::where('meta_id', $metaId)->where('is_auto', true)->where('created_by', $user->id)
-                ->where('created_at', '>=', now()->subMinutes(self::AUTO_EVERY))->exists();
-        if ($ownRun) {
-            return null;
-        }
-
-        return self::save($metaId, $user, 'Before a change by '.($user->name ?? 'someone'), $before, true);
     }
 
     /** Saves a version first when there are changes to lose, e.g. before a restore or a delete. */

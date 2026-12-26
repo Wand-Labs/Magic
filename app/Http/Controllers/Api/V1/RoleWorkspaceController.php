@@ -130,7 +130,7 @@ class RoleWorkspaceController extends Controller
             }
             RoleLog::metas($before, MetaPermission::whereIn('meta_id', $ids)->get(), $request->user());
             foreach (array_filter($snapshots) as $snapshot) {
-                MetaVersions::keepBefore($snapshot, $request->user());
+                MetaVersions::stamp($snapshot, $request->user());
             }
         });
 

@@ -42,38 +42,38 @@ INSERT INTO meta_types VALUES
 	(44, 'excel_import_upsert', 'Add or update rows', true, NULL, 17);
 
 INSERT INTO metas VALUES
-	(11, 'screen_metas_home', 'Home', NULL, true, NULL, NULL, NULL, 'What you worked on lately, starred and shared with you.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/home', NULL, NULL, NULL),
-	(12, 'screen_starred_metas', 'Starred', NULL, true, NULL, NULL, NULL, 'Metas you starred.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/starred', NULL, NULL, NULL),
-	(1, 'meta_studio_app', 'Meta studio', NULL, true, NULL, NULL, NULL, 'Build apps: your metas, starred, recent, shared with you and deleted.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
-	(2, 'screen_metas', 'Metas', NULL, true, NULL, NULL, NULL, 'Apps, grids, forms and every other meta.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas', NULL, NULL, NULL),
-	(3, 'screen_widgets', 'Widget library', NULL, true, NULL, NULL, NULL, 'Widgets pages are built from.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/widgets', NULL, NULL, NULL),
-	(4, 'screen_sites', 'Websites', NULL, true, NULL, NULL, NULL, 'Websites, their pages and releases.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites', NULL, NULL, NULL),
-	(5, 'screen_schedules', 'Schedules', NULL, true, NULL, NULL, NULL, 'Forms and queries run on a schedule.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/schedules', NULL, NULL, NULL),
-	(6, 'screen_patches', 'Patches', NULL, true, NULL, NULL, NULL, 'Releases of metas and their installs.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/patches', NULL, NULL, NULL),
-	(7, 'screen_session_values', 'Session values', NULL, true, NULL, NULL, NULL, 'Values read for each user at login.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/session-values', NULL, NULL, NULL),
-	(8, 'users_app', 'User management', NULL, true, NULL, NULL, NULL, 'People, roles, permissions, workflows, invite codes and languages.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
-	(9, 'screen_users', 'People', NULL, true, NULL, NULL, NULL, 'Everyone in this customer, and their roles.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin', NULL, NULL, NULL),
-	(10, 'screen_deleted_metas', 'Deleted metas', NULL, true, NULL, NULL, NULL, 'Deleted metas, to restore or delete for good.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/deleted', NULL, NULL, NULL),
-	(13, 'screen_recent_metas', 'Recent', NULL, true, NULL, NULL, NULL, 'Metas you opened lately.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/recent', NULL, NULL, NULL),
-	(14, 'screen_shared_metas', 'Shared with me', NULL, true, NULL, NULL, NULL, 'Metas others shared with you.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/shared', NULL, NULL, NULL),
-	(15, 'platform_app', 'Platform management', NULL, true, NULL, NULL, NULL, 'Widgets, schedules, patches and session values.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
-	(16, 'website_app', 'Website management', NULL, true, NULL, NULL, NULL, 'Websites, their releases, domains, form messages and visits.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
-	(17, 'screen_sites_overview', 'Overview', NULL, true, NULL, NULL, NULL, 'Every website at a glance.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/overview', NULL, NULL, NULL),
-	(18, 'screen_site_releases', 'Releases & schedule', NULL, true, NULL, NULL, NULL, 'What went out on every site and what is about to.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/releases', NULL, NULL, NULL),
-	(19, 'screen_site_domains', 'Domains', NULL, true, NULL, NULL, NULL, 'The addresses every site answers at.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/domains', NULL, NULL, NULL),
-	(20, 'screen_site_messages', 'Form messages', NULL, true, NULL, NULL, NULL, 'What visitors sent through the sites'' forms.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/messages', NULL, NULL, NULL),
-	(21, 'screen_site_visits', 'Visits', NULL, true, NULL, NULL, NULL, 'Page views across the sites.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/visits', NULL, NULL, NULL),
-	(22, 'screen_roles', 'Roles', NULL, true, NULL, NULL, NULL, 'Roles, their features and who has them.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/roles', NULL, NULL, NULL),
-	(23, 'screen_invites', 'Invite codes', NULL, true, NULL, NULL, NULL, 'Codes that let people join with chosen roles.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/invites', NULL, NULL, NULL),
-	(24, 'screen_languages', 'Languages', NULL, true, NULL, NULL, NULL, 'The languages screens can be shown in.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/languages', NULL, NULL, NULL),
-	(25, 'screen_user_roles', 'User roles', NULL, true, NULL, NULL, NULL, 'Who has which role.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/user-roles', NULL, NULL, NULL),
-	(26, 'screen_meta_permissions', 'Meta permissions', NULL, true, NULL, NULL, NULL, 'What each role may do on each meta.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/meta-permissions', NULL, NULL, NULL),
-	(27, 'screen_status_permissions', 'Status permissions', NULL, true, NULL, NULL, NULL, 'Which roles may move records into each status, and see them.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/status-permissions', NULL, NULL, NULL),
-	(28, 'screen_workflows', 'Workflows', NULL, true, NULL, NULL, NULL, 'Workflows, their statuses, moves, grids and who may use them.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/workflows', NULL, NULL, NULL),
-	(29, 'screen_integrations', 'Integrations', NULL, true, NULL, NULL, NULL, 'Telegram, Slack, your own SMS and email senders, and other outside services.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/integrations', NULL, NULL, NULL),
-	(30, 'screen_bank', 'Bank', NULL, true, NULL, NULL, NULL, 'Bank statements read from your banks, and incoming money matched to records.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/bank', NULL, NULL, NULL),
-	(31, 'screen_exchange_rates', 'Exchange rates', NULL, true, NULL, NULL, NULL, 'Mongolbank exchange rates, read every day, and rates typed by hand.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/exchange-rates', NULL, NULL, NULL),
-	(32, 'integrations_app', 'Integrations', NULL, true, NULL, NULL, NULL, 'Outside services, bank statements and exchange rates.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+	(11, 'screen_metas_home', 'Home', NULL, true, NULL, NULL, NULL, 'What you worked on lately, starred and shared with you.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/home', NULL, NULL, NULL),
+	(12, 'screen_starred_metas', 'Starred', NULL, true, NULL, NULL, NULL, 'Metas you starred.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/starred', NULL, NULL, NULL),
+	(1, 'meta_studio_app', 'Meta studio', NULL, true, NULL, NULL, NULL, 'Build apps: your metas, starred, recent, shared with you and deleted.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(2, 'screen_metas', 'Metas', NULL, true, NULL, NULL, NULL, 'Apps, grids, forms and every other meta.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas', NULL, NULL, NULL),
+	(3, 'screen_widgets', 'Widget library', NULL, true, NULL, NULL, NULL, 'Widgets pages are built from.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/widgets', NULL, NULL, NULL),
+	(4, 'screen_sites', 'Websites', NULL, true, NULL, NULL, NULL, 'Websites, their pages and releases.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites', NULL, NULL, NULL),
+	(5, 'screen_schedules', 'Schedules', NULL, true, NULL, NULL, NULL, 'Forms and queries run on a schedule.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/schedules', NULL, NULL, NULL),
+	(6, 'screen_patches', 'Patches', NULL, true, NULL, NULL, NULL, 'Releases of metas and their installs.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/patches', NULL, NULL, NULL),
+	(7, 'screen_session_values', 'Session values', NULL, true, NULL, NULL, NULL, 'Values read for each user at login.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/session-values', NULL, NULL, NULL),
+	(8, 'users_app', 'User management', NULL, true, NULL, NULL, NULL, 'People, roles, permissions, workflows, invite codes and languages.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(9, 'screen_users', 'People', NULL, true, NULL, NULL, NULL, 'Everyone in this customer, and their roles.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin', NULL, NULL, NULL),
+	(10, 'screen_deleted_metas', 'Deleted metas', NULL, true, NULL, NULL, NULL, 'Deleted metas, to restore or delete for good.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/deleted', NULL, NULL, NULL),
+	(13, 'screen_recent_metas', 'Recent', NULL, true, NULL, NULL, NULL, 'Metas you opened lately.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/recent', NULL, NULL, NULL),
+	(14, 'screen_shared_metas', 'Shared with me', NULL, true, NULL, NULL, NULL, 'Metas others shared with you.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/metas/shared', NULL, NULL, NULL),
+	(15, 'platform_app', 'Platform management', NULL, true, NULL, NULL, NULL, 'Widgets, schedules, patches and session values.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(16, 'website_app', 'Website management', NULL, true, NULL, NULL, NULL, 'Websites, their releases, domains, form messages and visits.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(17, 'screen_sites_overview', 'Overview', NULL, true, NULL, NULL, NULL, 'Every website at a glance.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/overview', NULL, NULL, NULL),
+	(18, 'screen_site_releases', 'Releases & schedule', NULL, true, NULL, NULL, NULL, 'What went out on every site and what is about to.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/releases', NULL, NULL, NULL),
+	(19, 'screen_site_domains', 'Domains', NULL, true, NULL, NULL, NULL, 'The addresses every site answers at.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/domains', NULL, NULL, NULL),
+	(20, 'screen_site_messages', 'Form messages', NULL, true, NULL, NULL, NULL, 'What visitors sent through the sites'' forms.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/messages', NULL, NULL, NULL),
+	(21, 'screen_site_visits', 'Visits', NULL, true, NULL, NULL, NULL, 'Page views across the sites.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/sites/visits', NULL, NULL, NULL),
+	(22, 'screen_roles', 'Roles', NULL, true, NULL, NULL, NULL, 'Roles, their features and who has them.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/roles', NULL, NULL, NULL),
+	(23, 'screen_invites', 'Invite codes', NULL, true, NULL, NULL, NULL, 'Codes that let people join with chosen roles.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/invites', NULL, NULL, NULL),
+	(24, 'screen_languages', 'Languages', NULL, true, NULL, NULL, NULL, 'The languages screens can be shown in.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/languages', NULL, NULL, NULL),
+	(25, 'screen_user_roles', 'User roles', NULL, true, NULL, NULL, NULL, 'Who has which role.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/user-roles', NULL, NULL, NULL),
+	(26, 'screen_meta_permissions', 'Meta permissions', NULL, true, NULL, NULL, NULL, 'What each role may do on each meta.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/meta-permissions', NULL, NULL, NULL),
+	(27, 'screen_status_permissions', 'Status permissions', NULL, true, NULL, NULL, NULL, 'Which roles may move records into each status, and see them.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/status-permissions', NULL, NULL, NULL),
+	(28, 'screen_workflows', 'Workflows', NULL, true, NULL, NULL, NULL, 'Workflows, their statuses, moves, grids and who may use them.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/workflows', NULL, NULL, NULL),
+	(29, 'screen_integrations', 'Integrations', NULL, true, NULL, NULL, NULL, 'Telegram, Slack, your own SMS and email senders, and other outside services.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/integrations', NULL, NULL, NULL),
+	(30, 'screen_bank', 'Bank', NULL, true, NULL, NULL, NULL, 'Bank statements read from your banks, and incoming money matched to records.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/bank', NULL, NULL, NULL),
+	(31, 'screen_exchange_rates', 'Exchange rates', NULL, true, NULL, NULL, NULL, 'Mongolbank exchange rates, read every day, and rates typed by hand.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 29, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, '/admin/exchange-rates', NULL, NULL, NULL),
+	(32, 'integrations_app', 'Integrations', NULL, true, NULL, NULL, NULL, 'Outside services, bank statements and exchange rates.', NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', 4, NULL, false, NULL, NULL, NULL, NULL, NULL, false, false, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
 INSERT INTO proc_item_categories VALUES
 	(1, 'SERVICE', 'Services', true, false, false, 'hour', NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
@@ -134,15 +134,7 @@ INSERT INTO school_events VALUES
 	(6, 'Open morning', '2027-01-23', '09:30 to 12:00', 'Main hall', 'Families thinking of joining', '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
 	(7, 'Applications close for September 2027', '2027-02-26', NULL, NULL, 'Families applying', '2026-12-26 12:32:56', '2026-12-26 12:32:56');
 
-SELECT pg_catalog.setval('api_webhooks_id_seq', 1, false);
-
 SELECT pg_catalog.setval('autonumbers_id_seq', 1, false);
-
-SELECT pg_catalog.setval('bank_accounts_id_seq', 1, false);
-
-SELECT pg_catalog.setval('bank_match_rules_id_seq', 1, false);
-
-SELECT pg_catalog.setval('bank_transactions_id_seq', 1, false);
 
 SELECT pg_catalog.setval('cal_events_id_seq', 1, false);
 
@@ -151,8 +143,6 @@ SELECT pg_catalog.setval('cal_rooms_id_seq', 1, false);
 SELECT pg_catalog.setval('chat_members_id_seq', 1, false);
 
 SELECT pg_catalog.setval('chat_messages_id_seq', 1, false);
-
-SELECT pg_catalog.setval('chat_posts_id_seq', 1, false);
 
 SELECT pg_catalog.setval('chats_id_seq', 1, false);
 
@@ -288,8 +278,6 @@ SELECT pg_catalog.setval('cx_invoices_id_seq', 1, false);
 
 SELECT pg_catalog.setval('cx_service_jobs_id_seq', 1, false);
 
-SELECT pg_catalog.setval('design_imports_id_seq', 1, false);
-
 SELECT pg_catalog.setval('eam_accounts_id_seq', 1, false);
 
 SELECT pg_catalog.setval('eam_asset_transactions_id_seq', 1, false);
@@ -318,15 +306,11 @@ SELECT pg_catalog.setval('eam_work_order_parts_id_seq', 1, false);
 
 SELECT pg_catalog.setval('eam_work_orders_id_seq', 1, false);
 
-SELECT pg_catalog.setval('ebarimt_receipts_id_seq', 1, false);
-
 SELECT pg_catalog.setval('escrow_entries_id_seq', 1, false);
 
 SELECT pg_catalog.setval('exchange_rates_id_seq', 1, false);
 
 SELECT pg_catalog.setval('failed_jobs_id_seq', 1, false);
-
-SELECT pg_catalog.setval('integrations_id_seq', 1, false);
 
 SELECT pg_catalog.setval('jobs_id_seq', 1, false);
 
@@ -422,8 +406,6 @@ SELECT pg_catalog.setval('patch_metas_id_seq', 1, false);
 
 SELECT pg_catalog.setval('patches_id_seq', 1, false);
 
-SELECT pg_catalog.setval('payment_requests_id_seq', 1, false);
-
 SELECT pg_catalog.setval('payments_id_seq', 1, false);
 
 SELECT pg_catalog.setval('personal_access_tokens_id_seq', 1, false);
@@ -470,19 +452,13 @@ SELECT pg_catalog.setval('school_visit_requests_id_seq', 1, false);
 
 SELECT pg_catalog.setval('session_values_id_seq', 1, false);
 
-SELECT pg_catalog.setval('sheet_syncs_id_seq', 1, false);
-
 SELECT pg_catalog.setval('site_domains_id_seq', 1, false);
 
 SELECT pg_catalog.setval('site_releases_id_seq', 1, false);
 
 SELECT pg_catalog.setval('site_visits_id_seq', 1, false);
 
-SELECT pg_catalog.setval('sms_messages_id_seq', 1, false);
-
 SELECT pg_catalog.setval('social_accounts_id_seq', 1, false);
-
-SELECT pg_catalog.setval('social_contacts_id_seq', 1, false);
 
 SELECT pg_catalog.setval('tags_id_seq', 1, false);
 
@@ -499,8 +475,6 @@ SELECT pg_catalog.setval('tender_kpis_id_seq', 1, false);
 SELECT pg_catalog.setval('tenders_id_seq', 1, false);
 
 SELECT pg_catalog.setval('translations_id_seq', 1, false);
-
-SELECT pg_catalog.setval('user_integrations_id_seq', 1, false);
 
 SELECT pg_catalog.setval('user_notifications_id_seq', 1, false);
 

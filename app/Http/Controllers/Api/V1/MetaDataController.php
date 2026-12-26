@@ -15,7 +15,6 @@ use App\Support\Contents;
 use App\Support\Criteria;
 use App\Support\DbDialect;
 use App\Support\Documents;
-use App\Support\ExternalService;
 use App\Support\FilterLookups;
 use App\Support\Formula;
 use App\Support\GeneralLedger;
@@ -28,7 +27,6 @@ use App\Support\ProcessFlow;
 use App\Support\QueryDesign;
 use App\Support\RecordLog;
 use App\Support\SessionValues;
-use App\Support\Webhooks;
 use App\Support\Xlsx;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
@@ -54,8 +52,7 @@ use Throwable;
  * that a param names and that really exist are ever selected or written, and system tables
  * are refused, so a meta can't be pointed at users or the metas themselves. A meta with a
  * query_string reads from that query instead, as written: whoever edits metas is trusted
- * with SQL. Get metas (fill) decide the values a form opens with. A meta with a service_url
- * reads and writes an external REST service instead (see ExternalService).
+ * with SQL. Get metas (fill) decide the values a form opens with.
  */
 class MetaDataController extends Controller
 {
@@ -108,15 +105,6 @@ class MetaDataController extends Controller
     {
         Access::requireRecords($request->user(), $meta);
         $perPage = min(max((int) $request->query('per_page', 20), 1), self::maxPerPage($meta));
-        if (ExternalService::uses($meta)) {
-            $sort = $request->query('sort');
-
-            return response()->json(ExternalService::list(
-                $meta, $request->user(), $this->filters($request, 'filter') + $this->filters($request, 'scope'),
-                trim((string) $request->query('search', '')), is_string($sort) ? $sort : null,
-                $request->query('dir') === 'desc' ? 'desc' : 'asc', max(1, (int) $request->query('page', 1)), $perPage,
-            ));
-        }
         $source = $this->source($meta);
 
         [$query, $missing] = $this->filtered($request, $meta, $source);
@@ -336,7 +324,7 @@ class MetaDataController extends Controller
     }
 
     /**
-     * The grid as a table, the way export gives it (and a Google Sheets sync, App\Support\SheetSyncs):
+     * The grid as a table, the way export gives it:
      * its shown columns, lookups and statuses as their names, filtered and sorted by the request,
      * at most EXPORT_ROWS. The caller checks that the request's user may read the records.
      *
@@ -548,7 +536,6 @@ class MetaDataController extends Controller
         $form = Meta::with('type')->find($action->form_meta_id);
         abort_unless($form?->type?->code === 'form', 422, __('A consolidate button needs a form.'));
         Access::require($request->user(), $form, 'create');
-        abort_if(ExternalService::uses($meta), 422, __('Records of an external service can\'t be consolidated.'));
         $ids = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:500'], 'ids.*' => ['required', 'string', 'max:64']])['ids'];
 
         $source = $this->source($meta);
@@ -652,9 +639,6 @@ class MetaDataController extends Controller
     public function show(Request $request, Meta $meta, string $id): JsonResponse
     {
         Access::requireRecords($request->user(), $meta);
-        if (ExternalService::uses($meta)) {
-            return response()->json(ExternalService::find($meta, $request->user(), $id));
-        }
         $id = (int) $id;
         $this->requireOwnRecord($request, $meta, $id);
         $source = $this->source($meta, true);
@@ -682,9 +666,6 @@ class MetaDataController extends Controller
     {
         Access::require($request->user(), $meta, 'create');
         $this->requireWritable($meta);
-        if (ExternalService::uses($meta)) {
-            return response()->json(ExternalService::create($meta, $request->user(), $request->all()), 201);
-        }
         $source = $this->source($meta, true);
         $all = $this->details($meta);
         $details = $this->applicable($all, $request);
@@ -740,7 +721,6 @@ class MetaDataController extends Controller
         })));
         DB::afterCommit(function () use ($source, $id, $request) {
             Notifier::recordChanged($source['table'], 'created', (int) $id, $request->user());
-            Webhooks::recordChanged($source['table'], 'created', (int) $id);
         });
         Documents::keepFor($meta, $source['table'], (int) $id, $request->user());
 
@@ -819,9 +799,6 @@ class MetaDataController extends Controller
     {
         Access::require($request->user(), $meta, 'edit');
         $this->requireWritable($meta);
-        if (ExternalService::uses($meta)) {
-            return response()->json(ExternalService::update($meta, $request->user(), $id, $request->all()));
-        }
         $id = (int) $id;
         $this->requireOwnRecord($request, $meta, $id);
         $source = $this->source($meta, true);
@@ -867,7 +844,6 @@ class MetaDataController extends Controller
             }
         })));
         Notifier::recordChanged($source['table'], 'updated', $id, $request->user(), $before);
-        Webhooks::recordChanged($source['table'], 'updated', $id, $before);
         Documents::keepFor($meta, $source['table'], $id, $request->user());
 
         return response()->json($this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), $id)], $source['key'])[0]);
@@ -878,11 +854,6 @@ class MetaDataController extends Controller
     {
         Access::require($request->user(), $meta, 'delete');
         $this->requireWritable($meta);
-        if (ExternalService::uses($meta)) {
-            ExternalService::delete($meta, $request->user(), $id);
-
-            return response()->json(null, 204);
-        }
         $id = (int) $id;
         $this->requireOwnRecord($request, $meta, $id);
         $source = $this->source($meta, true);
@@ -908,7 +879,6 @@ class MetaDataController extends Controller
 
         abort_if(! $deleted, 404, 'Record not found.');
         Notifier::recordChanged($source['table'], 'deleted', $id, $request->user(), $before);
-        Webhooks::recordChanged($source['table'], 'deleted', $id, $before);
 
         return response()->json(null, 204);
     }

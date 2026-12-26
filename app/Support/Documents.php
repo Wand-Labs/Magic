@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Http\Controllers\Api\V1\MetaDataController;
-use App\Models\DesignImport;
 use App\Models\Meta;
 use App\Models\MetaParam;
 use App\Models\User;
@@ -564,10 +563,7 @@ class Documents
 
     private static function image(Meta $meta, string $src, float $w, float $h): string
     {
-        // design:{uid} — a picture kept from Figma or Canva (DesignImports), so a refresh shows here too.
-        $path = str_starts_with($src, 'design:')
-            ? DesignImport::where('uid', substr($src, 7))->whereIn('format', ['png', 'jpg', 'gif'])->value('path')
-            : self::ASSETS."/{$meta->id}/{$src}";
+        $path = self::ASSETS."/{$meta->id}/{$src}";
         if ($src === '' || ! $path || ! Storage::disk('local')->exists($path)) {
             return '';
         }

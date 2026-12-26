@@ -19,9 +19,6 @@ use Illuminate\Validation\ValidationException;
 
 class MetaController extends Controller
 {
-    /** Columns that may hold a service's credentials; only admins see them. */
-    private const SECRET_COLUMNS = ['service_headers', 'service_list_body'];
-
     /** GET /metas — every meta, with its type and how many rows it has. */
     public function index(Request $request): JsonResponse
     {
@@ -79,7 +76,7 @@ class MetaController extends Controller
         $madeTable = $started ? StarterFields::makeTable($meta) : null;
 
         return response()->json([
-            ...$meta->load(['type', 'refMeta', 'widget', 'tags'])->makeVisible(self::SECRET_COLUMNS)->toArray(),
+            ...$meta->load(['type', 'refMeta', 'widget', 'tags'])->toArray(),
             'made_table' => $madeTable,
         ], 201);
     }
@@ -93,7 +90,7 @@ class MetaController extends Controller
             Translations::apply([$meta], 'metas');
         }
 
-        return response()->json($request->user()?->isAdmin() ? $meta->makeVisible(self::SECRET_COLUMNS) : $meta);
+        return response()->json($meta);
     }
 
     /** PUT/PATCH /metas/{meta} */
@@ -119,7 +116,7 @@ class MetaController extends Controller
             }
         });
 
-        return response()->json($meta->fresh()->load(['type', 'refMeta', 'widget', 'tags'])->makeVisible(self::SECRET_COLUMNS));
+        return response()->json($meta->fresh()->load(['type', 'refMeta', 'widget', 'tags']));
     }
 
     /**
@@ -188,15 +185,6 @@ class MetaController extends Controller
             'before_save_expression_string' => ['nullable', 'string'],
             'after_save_expression_string' => ['nullable', 'string'],
             'var_fnc_expression_string' => ['nullable', 'string'],
-            // An external service instead of a table (see ExternalService).
-            'service_url' => ['nullable', 'string', 'max:2048', 'regex:/^(https?:\/\/|\{)/i'],
-            'service_headers' => ['nullable', 'json'],
-            'service_query' => ['nullable', 'json'],
-            'service_list_body' => ['nullable', 'json'],
-            'service_list_path' => ['nullable', 'string', 'max:255'],
-            'service_total_path' => ['nullable', 'string', 'max:255'],
-            'service_record_path' => ['nullable', 'string', 'max:255'],
-            'service_update_method' => ['nullable', Rule::in(['PUT', 'PATCH', 'put', 'patch'])],
             'json_config' => ['nullable', 'array'],
             // What the meta is for; leaving it out keeps its tags.
             'tag_ids' => ['sometimes', 'array'],

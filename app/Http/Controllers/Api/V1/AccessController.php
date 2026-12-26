@@ -30,7 +30,7 @@ class AccessController extends Controller
             // Metas shared with a builder: they change them as if they had made them.
             'shared_meta_ids' => $user?->isBuilder() ? $user->sharedMetaIds() : [],
             // The AI assistant is offered only once its API key is set (AssistantController).
-            'assistant' => $user !== null && AiKey::for($user) !== null,
+            'assistant' => $user !== null && AiKey::for() !== null,
         ]);
     }
 }

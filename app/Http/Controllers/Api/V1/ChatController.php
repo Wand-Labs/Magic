@@ -5,18 +5,15 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Chat;
 use App\Models\ChatMessage;
-use App\Models\Integration;
 use App\Models\User;
 use App\Support\DbDialect;
 use App\Support\Realtime;
-use App\Support\SocialInbox;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use RuntimeException;
 
 /**
  * The messenger. The client polls GET /chats/poll every few seconds for the chat list, unread
@@ -174,18 +171,6 @@ class ChatController extends Controller
             'record.fields.*.value' => ['nullable', 'string', 'max:500'],
         ]);
         $body = trim((string) ($data['body'] ?? ''));
-        // A Facebook or Instagram conversation: the reply goes to the person through Meta, as text.
-        if ($chat->type === Chat::SOCIAL) {
-            if (isset($data['record'])) {
-                $body = trim($body."\n\n".$data['record']['title']."\n".collect($data['record']['fields'] ?? [])->map(fn (array $f) => $f['label'].': '.($f['value'] ?? ''))->join("\n"));
-            }
-            abort_if($body === '', 422, __('The message is empty.'));
-            try {
-                return response()->json($this->message(SocialInbox::reply($chat, $user, $body)->setRelation('user', $user)), 201);
-            } catch (RuntimeException $e) {
-                return response()->json(['message' => $e->getMessage()], 422);
-            }
-        }
         if (isset($data['record'])) {
             $record = $data['record'];
             $card = [
@@ -312,10 +297,8 @@ class ChatController extends Controller
             ->where(fn ($w) => $w->whereNull('m.user_id')->orWhere('m.user_id', '!=', $user->id))
             ->groupBy('m.chat_id')->selectRaw('m.chat_id, COUNT(*) as n')->pluck('n', 'm.chat_id');
         $since = now()->subSeconds(Chat::TYPING_SECONDS);
-        $contacts = DB::table('social_contacts')->whereIn('id', $chats->pluck('social_contact_id')->filter())->get()->keyBy('id');
-        $connections = Integration::whereIn('id', $contacts->pluck('integration_id')->unique())->get()->keyBy('id');
 
-        return $chats->map(function (Chat $chat) use ($user, $last, $unread, $since, $contacts, $connections) {
+        return $chats->map(function (Chat $chat) use ($user, $last, $unread, $since) {
             $others = $chat->members->where('id', '!=', $user->id);
             $message = $last->get($chat->id);
 
@@ -329,11 +312,6 @@ class ChatController extends Controller
                 'last' => $message ? $this->message($message) : null,
                 'unread' => (int) ($unread[$chat->id] ?? 0),
                 'typing' => $others->filter(fn (User $m) => $m->pivot->typing_at && Carbon::parse($m->pivot->typing_at)->gte($since))->pluck('name')->values(),
-                // A Facebook or Instagram conversation: who, and until when Meta lets it be answered.
-                'social' => $chat->type === Chat::SOCIAL && ($c = $contacts->get($chat->social_contact_id)) ? [
-                    'platform' => $c->platform, 'integration_id' => (int) $c->integration_id, 'picture' => $c->picture, 'username' => $c->username,
-                    ...SocialInbox::replyState($connections->get($c->integration_id), $c),
-                ] : null,
             ];
         });
     }
