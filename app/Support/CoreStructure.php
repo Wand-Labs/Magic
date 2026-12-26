@@ -27,13 +27,13 @@ class CoreStructure
     /** The core structure file for the driver in use. */
     public static function coreFile(): string
     {
-        return (string) config(DbDialect::isPostgres() ? 'customers.core_file_pgsql' : 'customers.core_file');
+        return (string) config('customers.core_file');
     }
 
     /** The main structure file for the driver in use. */
     public static function mainFile(): string
     {
-        return (string) config(DbDialect::isPostgres('main') ? 'customers.main_file_pgsql' : 'customers.main_file');
+        return (string) config('customers.main_file');
     }
 
     /**

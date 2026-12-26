@@ -16,13 +16,11 @@ return [
     /** New customer schemas are named this plus a random part. */
     'schema_prefix' => 'cust_',
 
-    /** What new schemas are built from (App\Support\CoreStructure): MySQL, and PostgreSQL's own. */
-    'core_file' => database_path('schema/customer-core.sql'),
-    'core_file_pgsql' => database_path('schema/customer-core.pgsql.sql'),
+    /** The tables each company needs (App\Support\CoreStructure). */
+    'core_file' => database_path('schema/customer-core.pgsql.sql'),
 
-    /** The main schema's structure, for building the single edition's database from nothing. */
-    'main_file' => database_path('schema/main-core.sql'),
-    'main_file_pgsql' => database_path('schema/main-core.pgsql.sql'),
+    /** Users, logins and companies, for building the database from nothing. */
+    'main_file' => database_path('schema/main-core.pgsql.sql'),
 
     /**
      * The apps every new customer starts with (App\Support\DefaultMetas), kept as a metas file:

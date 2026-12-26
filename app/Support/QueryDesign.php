@@ -754,8 +754,7 @@ class QueryDesign
 
         $pdo = DB::connection()->getPdo();
         $literal = fn (string $v) => is_numeric($v) && ! preg_match('/^0\d/', $v) ? $v : $pdo->quote($v);
-        $sqlite = DB::connection()->getDriverName() === 'sqlite';
-        $concat = fn (string ...$parts) => $sqlite ? implode(' || ', $parts) : 'CONCAT('.implode(', ', $parts).')';
+        $concat = fn (string ...$parts) => 'CONCAT('.implode(', ', $parts).')';
 
         if ($c['value_type'] === 'param') {
             $p = ':'.$c['value'];

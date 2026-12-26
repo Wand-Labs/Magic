@@ -1,5 +1,5 @@
 # The API on our own server (Oracle Cloud; before that Hetzner): the same image as Render, behind Caddy for HTTPS.
-# Uploads and PDFs live in the app-storage volume, the database in mysql-data, so both survive
+# Uploads and PDFs live in the app-storage volume, the database in postgres-data, so both survive
 # restarts and deploys. Run from docker/server: docker compose up -d --build
 services:
   app:
@@ -11,44 +11,36 @@ services:
       CENTRIFUGO_URL: http://centrifugo:8000
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY}
       CENTRIFUGO_SECRET: ${CENTRIFUGO_SECRET}
-      # The MySQL below (these win over .env.production). Schema names are the ones the data came
-      # with (move-db.sh), or both "wand" for an empty start (setup.sh): DB_MAIN_DATABASE holds users and logins, DB_DATABASE is the first customer's.
-      DB_CONNECTION: mysql
-      DB_HOST: mysql
-      DB_PORT: 3306
+      # The PostgreSQL below (these win over .env.production).
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
       DB_USERNAME: wand
       DB_PASSWORD: ${DB_PASSWORD}
-      DB_DATABASE: ${DB_DATABASE:-laravel_adopt_customertest}
-      DB_MAIN_DATABASE: ${DB_MAIN_DATABASE:-laravel_main_customertest}
-      # No TLS inside the server's own network (Aiven needed a CA; start.sh only sets one if given).
-      MYSQL_ATTR_SSL_CA: ""
-      MYSQL_CA_CERT: ""
+      DB_DATABASE: ${DB_DATABASE:-wand}
+      DB_SSLMODE: disable
+      DB_TIMEZONE: Asia/Ulaanbaatar
     volumes:
       - app-storage:/var/www/html/storage/app
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
-  # The database, on this server only: no port is published, the app reaches it as mysql:3306.
-  # The wand user may make schemas (one per customer), views and triggers, like Aiven's avnadmin.
-  mysql:
-    image: mysql:8.4.3
-    command: ["--log-bin-trust-function-creators=1", "--skip-name-resolve"]
+  # The database, on this server only: no port is published, the app reaches it as postgres:5432.
+  postgres:
+    image: postgres:16
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      DB_PASSWORD: ${DB_PASSWORD}
-      DB_DATABASE: ${DB_DATABASE:-laravel_adopt_customertest}
-      DB_MAIN_DATABASE: ${DB_MAIN_DATABASE:-laravel_main_customertest}
+      POSTGRES_USER: wand
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_DATABASE:-wand}
     volumes:
-      - mysql-data:/var/lib/mysql
-      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      test: ["CMD-SHELL", "pg_isready -U wand"]
       interval: 5s
       timeout: 5s
       retries: 30
-      start_period: 30s
     restart: unless-stopped
 
   # Pushes chat changes to browsers over WebSockets (App\Support\Realtime). The API publishes to it
@@ -84,6 +76,6 @@ services:
 
 volumes:
   app-storage:
-  mysql-data:
+  postgres-data:
   caddy-data:
   caddy-config:

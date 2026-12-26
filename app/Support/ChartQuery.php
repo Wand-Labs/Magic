@@ -332,28 +332,12 @@ class ChartQuery
     {
         $c = $query->getGrammar()->wrap($column);
 
-        return match ($query->getConnection()->getDriverName()) {
-            'sqlite' => match ($bucket) {
-                'day' => "strftime('%Y-%m-%d', {$c})",
-                'week' => "strftime('%Y-W%W', {$c})",
-                'month' => "strftime('%Y-%m', {$c})",
-                'quarter' => "(strftime('%Y', {$c}) || '-Q' || ((CAST(strftime('%m', {$c}) AS INTEGER) + 2) / 3))",
-                'year' => "strftime('%Y', {$c})",
-            },
-            'pgsql' => match ($bucket) {
-                'day' => "to_char({$c}, 'YYYY-MM-DD')",
-                'week' => "to_char({$c}, 'IYYY-\"W\"IW')",
-                'month' => "to_char({$c}, 'YYYY-MM')",
-                'quarter' => "to_char({$c}, 'YYYY-\"Q\"Q')",
-                'year' => "to_char({$c}, 'YYYY')",
-            },
-            default => match ($bucket) {
-                'day' => "DATE_FORMAT({$c}, '%Y-%m-%d')",
-                'week' => "DATE_FORMAT({$c}, '%x-W%v')",
-                'month' => "DATE_FORMAT({$c}, '%Y-%m')",
-                'quarter' => "CONCAT(YEAR({$c}), '-Q', QUARTER({$c}))",
-                'year' => "DATE_FORMAT({$c}, '%Y')",
-            },
+        return match ($bucket) {
+            'day' => "to_char({$c}, 'YYYY-MM-DD')",
+            'week' => "to_char({$c}, 'IYYY-\"W\"IW')",
+            'month' => "to_char({$c}, 'YYYY-MM')",
+            'quarter' => "to_char({$c}, 'YYYY-\"Q\"Q')",
+            'year' => "to_char({$c}, 'YYYY')",
         };
     }
 

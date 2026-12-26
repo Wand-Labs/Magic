@@ -134,7 +134,7 @@ class GeneralLedgerFieldTest extends TestCase
 
     public function test_a_details_lines_reach_the_get_meta_as_json(): void
     {
-        Meta::where('code', 'cash_gl')->update(['query_string' => "select 1 as sub_number, {$this->cash} as account_id, (select sum(json_extract(value, '$.cost')) from json_each(:items)) as debit_amount, null as credit_amount"]);
+        Meta::where('code', 'cash_gl')->update(['query_string' => "select 1 as sub_number, {$this->cash} as account_id, (select sum((value->>'cost')::numeric) from json_array_elements(cast(:items as json))) as debit_amount, null as credit_amount"]);
 
         $this->postJson("/api/metas/{$this->form}/gl/{$this->param}/lines", ['values' => ['items' => [['cost' => 120], ['cost' => 80.5]], 'journal' => [['x' => 1]]]])->assertOk()
             ->assertJsonPath('lines.0.debit_amount', fn ($v) => (float) $v === 200.5);

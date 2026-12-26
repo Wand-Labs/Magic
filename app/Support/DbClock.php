@@ -14,7 +14,7 @@ class DbClock
     /** The SQL for the database's current time, for use inside a query. */
     public static function sql(): string
     {
-        return DB::getDriverName() === 'sqlite' ? "datetime('now')" : 'NOW()';
+        return 'NOW()';
     }
 
     /** The database's current time. */

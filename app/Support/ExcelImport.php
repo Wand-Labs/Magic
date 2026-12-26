@@ -256,13 +256,13 @@ class ExcelImport
             if ($table && Schema::hasColumn($table, $label) && Schema::hasColumn($table, $key)) {
                 foreach ($values->chunk(1000) as $chunk) {
                     $lower = $chunk->map(fn ($v) => mb_strtolower($v))->all();
-                    foreach (DB::table($table)->whereIn(DB::raw('LOWER('.DB::getQueryGrammar()->wrap($label).')'), $lower)->get([$key, $label]) as $r) {
+                    foreach (DB::table($table)->whereIn(DB::raw('LOWER('.DB::getQueryGrammar()->wrap($label).'::text)'), $lower)->get([$key, $label]) as $r) {
                         $map[mb_strtolower((string) $r->{$label})] ??= $r->{$key};
                     }
                 }
                 // A value the lookup stores itself (an id, or a code) is taken as it is.
                 $unmatched = $values->reject(fn ($v) => isset($map[mb_strtolower($v)]));
-                foreach (DB::table($table)->whereIn($key, $unmatched->all())->pluck($key) as $stored) {
+                foreach (DB::table($table)->whereIn(DB::raw(DB::getQueryGrammar()->wrap($key).'::text'), $unmatched->all())->pluck($key) as $stored) {
                     $map[(string) $stored] = $stored;
                 }
             }

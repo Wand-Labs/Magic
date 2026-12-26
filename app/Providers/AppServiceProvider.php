@@ -17,7 +17,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // "main" is the same database session as "customer", so one transaction covers both.
+        $this->app->resolving('db', fn ($db) => $db->extend('main', fn () => $db->connection('customer')));
     }
 
     /**

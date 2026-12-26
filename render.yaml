@@ -34,23 +34,19 @@ services:
       - key: LOG_LEVEL
         value: warning
       - key: DB_CONNECTION
-        value: mysql
+        value: pgsql
       - key: DB_HOST
         sync: false
       - key: DB_PORT
         sync: false
-      # One schema holds the main tables and the first customer (empty start: app:single-setup).
       - key: DB_DATABASE
-        value: wand
-      - key: DB_MAIN_DATABASE
         value: wand
       - key: DB_USERNAME
         value: avnadmin
       - key: DB_PASSWORD
         sync: false
-      # Aiven only takes TLS: the text of its CA certificate (start.sh writes it to a file).
-      - key: MYSQL_CA_CERT
-        sync: false
+      - key: DB_SSLMODE
+        value: require
       - key: SESSION_DRIVER
         value: database
       - key: CACHE_STORE

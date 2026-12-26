@@ -9,7 +9,6 @@ use App\Support\Banks;
 use App\Support\ChatPosts;
 use App\Support\Contents;
 use App\Support\CoreStructure;
-use App\Support\CustomerAdopt;
 use App\Support\Customers;
 use App\Support\CustomerSchema;
 use App\Support\DbDialect;
@@ -190,30 +189,6 @@ Artisan::command('customers:each {name : The command to run} {--only= : Only thi
 })->purpose('Run a command in every customer');
 
 /**
- * Makes the database from before customers the first customer (CustomerAdopt). DB_MAIN_DATABASE
- * must name a new database. --dry-run only says what would move. Take a dump first.
- */
-Artisan::command('customers:adopt {--name= : The first customer\'s name} {--dry-run}', function () {
-    $plan = CustomerAdopt::plan();
-    foreach ($plan['tables'] as $table => $rows) {
-        $this->line("{$table}: {$rows} rows");
-    }
-    $this->line("{$plan['users']} users and {$plan['tokens']} tokens join the first customer.");
-    if ($this->option('dry-run')) {
-        return 0;
-    }
-    if (! $this->option('name')) {
-        $this->error('Give the first customer a --name.');
-
-        return 1;
-    }
-    $customer = CustomerAdopt::run($this->option('name'));
-    $this->info("Adopted as customer {$customer->code} (schema {$customer->schema_name}).");
-
-    return 0;
-})->purpose('Make the existing database the first customer');
-
-/**
  * Sets up the single edition (APP_SINGLE=true) on a migrated database: its one customer in this
  * same database, and the first administrator, who gets an email (and the link here) to set their
  * password. Safe to run again: what is there already is kept.
@@ -229,20 +204,10 @@ Artisan::command('app:single-setup {--name= : The organisation\'s name} {--admin
         return 1;
     }
 
-    // An empty database: built from the structure files (migrate can't build one from nothing).
-    if (! Schema::connection('customer')->hasTable('metas')) {
-        if (DbDialect::schemaOf('main') !== DbDialect::schemaOf('customer')) {
-            $this->error(DbDialect::isPostgres()
-                ? 'For one schema, set DB_MAIN_SCHEMA to the same name as DB_SCHEMA (or leave it out).'
-                : 'For one database, set DB_MAIN_DATABASE to the same name as DB_DATABASE (or leave it out).');
-
-            return 1;
-        }
-        $this->line('Empty database: building it from database/schema.');
-        if (! Schema::connection('main')->hasTable('users')) {
-            CoreStructure::run('main', (string) file_get_contents(CoreStructure::mainFile()));
-        }
-        CoreStructure::load((string) file_get_contents(CoreStructure::coreFile()));
+    // An empty database is built by the migrations.
+    if (! Schema::hasTable('metas')) {
+        $this->line('Empty database: running the migrations.');
+        $this->call('migrate', ['--force' => true]);
     }
 
     $customer = Customers::only() ?? Customer::create([

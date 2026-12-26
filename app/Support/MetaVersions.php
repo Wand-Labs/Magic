@@ -136,7 +136,7 @@ class MetaVersions
         abort_if($snapshot === null, 404, 'This meta does not exist.');
 
         return DB::transaction(function () use ($metaId, $snapshot, $user, $note, $auto) {
-            $next = (int) MetaVersion::where('meta_id', $metaId)->lockForUpdate()->max('version_no') + 1;
+            $next = (int) MetaVersion::where('meta_id', $metaId)->orderByDesc('version_no')->lockForUpdate()->value('version_no') + 1;
 
             return MetaVersion::create([
                 'meta_id' => $metaId,

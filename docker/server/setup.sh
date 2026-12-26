@@ -42,8 +42,7 @@ if [ ! -d /opt/myapp-backend ]; then
 fi
 cd /opt/myapp-backend/docker/server
 
-# Compose's own .env: the address Caddy serves, the database (one schema "wand" holds the main tables and
-# the first customer; customers made later get schemas of their own), and secrets, made here once.
+# Compose's own .env: the address Caddy serves, the database and secrets, made here once.
 ENVF=.env
 touch "$ENVF"
 setting() { grep -q "^$1=" "$ENVF" || echo "$1=$2" >> "$ENVF"; }
@@ -51,10 +50,8 @@ setting DOMAIN "$ADDRESS"
 setting CENTRIFUGO_ALLOWED_ORIGINS "https://wand.chinzorigganbat555.workers.dev"
 setting CENTRIFUGO_SECRET "$(openssl rand -hex 32)"
 setting CENTRIFUGO_API_KEY "$(openssl rand -hex 32)"
-setting MYSQL_ROOT_PASSWORD "$(openssl rand -hex 24)"
 setting DB_PASSWORD "$(openssl rand -hex 24)"
 setting DB_DATABASE wand
-setting DB_MAIN_DATABASE wand
 chmod 600 "$ENVF"
 
 # The API's settings: from the example, with its address and a new APP_KEY (nothing encrypted exists yet).

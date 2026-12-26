@@ -23,7 +23,7 @@ abstract class TestCase extends BaseTestCase
 
         // On PostgreSQL the test customer is the schema the tests run in: there is no schema named test.
         if (in_array(RefreshDatabase::class, class_uses_recursive($this), true)) {
-            $this->testCustomer = Customer::create(['code' => 'test', 'name' => 'Test', 'schema_name' => DbDialect::isPostgres() ? DbDialect::schemaOf() : 'test']);
+            $this->testCustomer = Customer::create(['code' => 'test', 'name' => 'Test', 'schema_name' => DbDialect::schemaOf()]);
             CustomerSchema::use($this->testCustomer);
         }
     }
@@ -33,17 +33,6 @@ abstract class TestCase extends BaseTestCase
         CustomerSchema::forget();
 
         parent::tearDown();
-    }
-
-    /** On SQLite (tests) the main and customer connections are one in-memory database: "main" is the same connection. */
-    public function createApplication()
-    {
-        $app = parent::createApplication();
-        if (config('database.connections.customer.driver') === 'sqlite') {
-            $app['db']->extend('main', fn () => $app['db']->connection('customer'));
-        }
-
-        return $app;
     }
 
     /**
