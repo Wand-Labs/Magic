@@ -29,8 +29,6 @@ class AppServiceProvider extends ServiceProvider
         // Tokens live in the main schema and carry the customer they work in.
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
 
-        // One database: the users and logins migrations run with the rest.
-        $this->loadMigrationsFrom(database_path('migrations/main'));
 
         // Guests on public metas (a portal): reads and sends per address; signed-in users are not limited.
         // The token is read here (sanctum guard): this can run before auth.optional picks that guard,
