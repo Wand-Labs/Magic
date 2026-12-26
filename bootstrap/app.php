@@ -1,6 +1,5 @@
 <?php
 
-use App\Exceptions\ServiceException;
 use App\Http\Middleware\AuthenticateOptionally;
 use App\Http\Middleware\KeepApiClientsOut;
 use App\Http\Middleware\RefuseInSingle;
@@ -38,7 +37,4 @@ return Application::configure(basePath: dirname(__DIR__))
         // abort() messages are written in English; lang/{locale}.json translates the fixed ones.
         $exceptions->map(HttpException::class, fn (HttpException $e) => $e->getMessage() === '' ? $e
             : new HttpException($e->getStatusCode(), __($e->getMessage()), $e, $e->getHeaders(), $e->getCode()));
-        $exceptions->render(function (ServiceException $e) {
-            return response()->json(['message' => __($e->getMessage())], 422);
-        });
     })->create();

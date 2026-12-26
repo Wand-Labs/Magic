@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Models\UserNotification;
-use App\Support\Market\MarketNotify;
+use App\Support\UserNotify;
 use App\Support\Realtime;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -24,7 +24,7 @@ class NotificationTest extends TestCase
         $user = User::factory()->create();
 
         DB::transaction(function () use ($user) {
-            MarketNotify::send($user, 'Your offer was opened');
+            UserNotify::send($user, 'Your offer was opened');
             Http::assertNothingSent();
         });
 

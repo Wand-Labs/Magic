@@ -1,0 +1,568 @@
+diff --git a/app/Providers/AppServiceProvider.php b/app/Providers/AppServiceProvider.php
+index f6643d7..dabbe59 100644
+--- a/app/Providers/AppServiceProvider.php
++++ b/app/Providers/AppServiceProvider.php
+@@ -28,11 +28,8 @@ public function boot(): void
+         // Tokens live in the main schema and carry the customer they work in.
+         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+ 
+-        // Tests run main and customer tables in one database; elsewhere main migrations run on their own
+-        // (migrate --database=main --path=database/migrations/main).
+-        if ($this->app->runningUnitTests()) {
+-            $this->loadMigrationsFrom(database_path('migrations/main'));
+-        }
++        // One database: the users and logins migrations run with the rest.
++        $this->loadMigrationsFrom(database_path('migrations/main'));
+ 
+         // Guests on public metas (a portal): reads and sends per address; signed-in users are not limited.
+         // The token is read here (sanctum guard): this can run before auth.optional picks that guard,
+diff --git a/app/Support/CustomerSchema.php b/app/Support/CustomerSchema.php
+index fce97ae..6da659e 100644
+--- a/app/Support/CustomerSchema.php
++++ b/app/Support/CustomerSchema.php
+@@ -9,49 +9,15 @@
+ use Illuminate\Support\Facades\Storage;
+ 
+ /**
+- * The customer a request (or job, or command) works in. use() points the "customer" connection at
+- * that customer's schema, gives the cache a per-customer prefix and files a per-customer folder,
+- * so nothing of one customer is read under another. On SQLite (tests) both connections are one database and only the rest
+- * switches. On PostgreSQL a customer is a schema in the one database: its search_path switches.
++ * The company a request (or job, or command) works in. All data is in one database; this only
++ * remembers which company row is current.
+  */
+ class CustomerSchema
+ {
+     private static ?Customer $current = null;
+ 
+-    private static ?string $baseCachePrefix = null;
+-
+-    private static ?string $baseDatabase = null;
+-
+     public static function use(Customer $customer): void
+     {
+-        if (self::$current && self::$current->id === $customer->id && self::$current->schema_name === $customer->schema_name) {
+-            return;
+-        }
+-        self::$baseCachePrefix ??= (string) config('cache.prefix');
+-        // The database on MySQL, the search_path on PostgreSQL (DbDialect::schemaKey).
+-        $key = 'database.connections.customer.'.DbDialect::schemaKey();
+-        self::$baseDatabase ??= (string) config($key);
+-
+-        if (config('database.connections.customer.driver') !== 'sqlite' && config($key) !== $customer->schema_name) {
+-            config([$key => $customer->schema_name]);
+-            DB::purge('customer');
+-        }
+-
+-        config(['cache.prefix' => self::$baseCachePrefix.'c'.$customer->id.'_']);
+-        Cache::forgetDriver(array_keys(config('cache.stores')));
+-
+-        // Files: the first customer keeps the root it always had, the others a folder of their own,
+-        // on the server's disk or in the R2 bucket (where folders are always separated by /).
+-        $root = self::filesBase();
+-        if ($customer->code !== config('customers.first_code')) {
+-            $folder = $customer->files_folder ?? 'customers/'.$customer->id;
+-            $root .= self::isLocalDisk()
+-                ? DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $folder)
+-                : '/'.str_replace('\\', '/', $folder);
+-        }
+-        config(['filesystems.disks.local.root' => $root]);
+-        Storage::forgetDisk('local');
+-
+         self::$current = $customer;
+     }
+ 
+@@ -72,31 +38,8 @@ public static function run(Customer $customer, Closure $work): mixed
+         }
+     }
+ 
+-    /** No customer: the connection, cache and files go back to where they were before any. */
+     public static function forget(): void
+     {
+-        $key = 'database.connections.customer.'.DbDialect::schemaKey();
+-        if (self::$baseDatabase !== null && config($key) !== self::$baseDatabase) {
+-            config([$key => self::$baseDatabase]);
+-            DB::purge('customer');
+-        }
+-        if (self::$baseCachePrefix !== null) {
+-            config(['cache.prefix' => self::$baseCachePrefix]);
+-            Cache::forgetDriver(array_keys(config('cache.stores')));
+-        }
+-        config(['filesystems.disks.local.root' => self::filesBase()]);
+-        Storage::forgetDisk('local');
+         self::$current = null;
+     }
+-
+-    /** Where the files disk starts: storage/app/private on the server, the private folder in R2. */
+-    private static function filesBase(): string
+-    {
+-        return (string) config('filesystems.disks.local.customer_base', storage_path('app/private'));
+-    }
+-
+-    private static function isLocalDisk(): bool
+-    {
+-        return config('filesystems.disks.local.driver') === 'local';
+-    }
+ }
+diff --git a/app/Support/Customers.php b/app/Support/Customers.php
+index 2328010..cacf8c0 100644
+--- a/app/Support/Customers.php
++++ b/app/Support/Customers.php
+@@ -48,6 +48,8 @@ public static function listFor(User $user): array
+      */
+     public static function create(User $owner, string $name): Customer
+     {
++        abort_if(self::single(), 403, __('Accounts are added by an administrator.'));
++
+         $real = self::realSchemas();
+         $customer = null;
+         $sql = '';
+diff --git a/config/customers.php b/config/customers.php
+index eb654b4..12f767a 100644
+--- a/config/customers.php
++++ b/config/customers.php
+@@ -11,7 +11,7 @@
+      * (they get an email to set their password), Google signs in only people already added, and
+      * making or joining customers and invite codes are off. Set up with php artisan app:single-setup.
+      */
+-    'single' => (bool) env('APP_SINGLE', false),
++    'single' => true,
+ 
+     /** New customer schemas are named this plus a random part. */
+     'schema_prefix' => 'cust_',
+diff --git a/config/database.php b/config/database.php
+index 81e5a3d..9cc5ede 100644
+--- a/config/database.php
++++ b/config/database.php
+@@ -184,20 +184,14 @@
+ ];
+ 
+ /*
+- * Two connections over the driver picked by DB_CONNECTION: "main" holds users, logins and the
+- * customer list; "customer" is the schema of the customer a request works in, switched per
+- * request by App\Support\CustomerSchema. DB_MAIN_DATABASE falls back to DB_DATABASE.
+- *
+- * On PostgreSQL both live in the one database DB_DATABASE, as schemas: "customer" starts in
+- * DB_SCHEMA and "main" in DB_MAIN_SCHEMA (falls back to DB_SCHEMA), each set as its search_path.
++ * One database. "main" and "customer" are two names for the same connection, kept until the
++ * models and queries that use them are moved to the default.
+  */
+ $base = $config['connections'][env('DB_CONNECTION', 'sqlite')];
+ if ($base['driver'] === 'pgsql') {
+-    $config['connections']['customer'] = ['search_path' => env('DB_SCHEMA', 'public')] + $base;
+-    $config['connections']['main'] = ['search_path' => env('DB_MAIN_SCHEMA', env('DB_SCHEMA', 'public'))] + $base;
+-} else {
+-    $config['connections']['customer'] = $base;
+-    $config['connections']['main'] = ['database' => env('DB_MAIN_DATABASE', $base['database'])] + $base;
++    $base = ['search_path' => env('DB_SCHEMA', 'public')] + $base;
+ }
++$config['connections']['customer'] = $base;
++$config['connections']['main'] = $base;
+ 
+ return $config;
+diff --git a/tests/Feature/AuthThrottleTest.php b/tests/Feature/AuthThrottleTest.php
+index 4144a32..d578687 100644
+--- a/tests/Feature/AuthThrottleTest.php
++++ b/tests/Feature/AuthThrottleTest.php
+@@ -38,27 +38,6 @@ public function test_login_tries_count_the_email_case_insensitively(): void
+         $this->postJson('/api/login', ['email' => $user->email, 'password' => 'password'])->assertTooManyRequests();
+     }
+ 
+-    public function test_one_address_cannot_make_more_than_five_accounts_a_minute(): void
+-    {
+-        for ($i = 0; $i < 5; $i++) {
+-            $this->postJson('/api/register', [
+-                'name' => "User $i",
+-                'email' => "user$i@example.com",
+-                'email_proof' => SignUpLinks::proofFor("user$i@example.com"),
+-                'password' => 'Secret-pass-123',
+-                'password_confirmation' => 'Secret-pass-123',
+-            ])->assertCreated();
+-        }
+-
+-        $this->postJson('/api/register', [
+-            'name' => 'One more',
+-            'email' => 'more@example.com',
+-            'email_proof' => SignUpLinks::proofFor('more@example.com'),
+-            'password' => 'Secret-pass-123',
+-            'password_confirmation' => 'Secret-pass-123',
+-        ])->assertTooManyRequests();
+-    }
+-
+     public function test_the_current_password_cannot_be_guessed_with_a_token(): void
+     {
+         $token = User::factory()->create()->createToken('test')->plainTextToken;
+diff --git a/tests/Feature/CustomerCreateTest.php b/tests/Feature/CustomerCreateTest.php
+deleted file mode 100644
+index adf1ece..0000000
+--- a/tests/Feature/CustomerCreateTest.php
++++ /dev/null
+@@ -1,63 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature;
+-
+-use App\Models\Customer;
+-use App\Models\CustomerUser;
+-use App\Models\User;
+-use Illuminate\Foundation\Testing\RefreshDatabase;
+-use Tests\TestCase;
+-
+-class CustomerCreateTest extends TestCase
+-{
+-    use RefreshDatabase;
+-
+-    public function test_a_new_customer_makes_its_owner_admin(): void
+-    {
+-        $user = User::factory()->create();
+-        $token = $user->createToken('t')->plainTextToken;
+-
+-        $response = $this->withToken($token)->postJson('/api/customers', ['name' => 'Acme LLC'])
+-            ->assertCreated()
+-            ->assertJsonPath('customer.code', 'acme-llc');
+-
+-        $customer = Customer::where('code', 'acme-llc')->firstOrFail();
+-        $this->assertTrue(CustomerUser::where('customer_id', $customer->id)->where('user_id', $user->id)->exists());
+-        $this->assertSame($user->id, $customer->created_by);
+-
+-        $this->app['auth']->forgetGuards();
+-        $this->withToken($response->json('token'))->getJson('/api/user')
+-            ->assertOk()
+-            ->assertJsonPath('customer.code', 'acme-llc')
+-            ->assertJsonPath('customers.0.is_admin', true);
+-    }
+-
+-    public function test_the_old_token_is_replaced(): void
+-    {
+-        $user = User::factory()->create();
+-        $token = $user->createToken('t');
+-
+-        $this->withToken($token->plainTextToken)->postJson('/api/customers', ['name' => 'Acme'])->assertCreated();
+-
+-        $this->assertNull($token->accessToken->fresh());
+-    }
+-
+-    public function test_creating_is_rate_limited(): void
+-    {
+-        $user = User::factory()->create();
+-        $token = $user->createToken('t')->plainTextToken;
+-
+-        foreach (range(1, 3) as $n) {
+-            $token = $this->withToken($token)->postJson('/api/customers', ['name' => "Acme {$n}"])->assertCreated()->json('token');
+-            $this->app['auth']->forgetGuards();
+-        }
+-        $this->withToken($token)->postJson('/api/customers', ['name' => 'Acme 4'])->assertTooManyRequests();
+-    }
+-
+-    public function test_a_name_is_needed(): void
+-    {
+-        $user = User::factory()->create();
+-
+-        $this->withToken($user->createToken('t')->plainTextToken)->postJson('/api/customers', ['name' => ''])->assertJsonValidationErrors('name');
+-    }
+-}
+diff --git a/tests/Feature/CustomerInviteTest.php b/tests/Feature/CustomerInviteTest.php
+index 385d7d9..c1c08a3 100644
+--- a/tests/Feature/CustomerInviteTest.php
++++ b/tests/Feature/CustomerInviteTest.php
+@@ -16,54 +16,6 @@ class CustomerInviteTest extends TestCase
+ {
+     use RefreshDatabase;
+ 
+-    public function test_an_admin_makes_a_code_and_it_gives_its_roles(): void
+-    {
+-        $clerk = Role::create(['code' => 'clerk', 'name' => 'Clerk']);
+-        Sanctum::actingAs($this->admin());
+-
+-        $code = $this->postJson('/api/customer/invites', ['role_ids' => [$clerk->id], 'max_uses' => 5])
+-            ->assertCreated()
+-            ->assertJsonPath('roles.0.name', 'Clerk')
+-            ->json('code');
+-        $this->assertMatchesRegularExpression('/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/', $code);
+-
+-        $joiner = User::factory()->outside()->create();
+-        $this->joinAs($joiner, $code)->assertOk()->assertJsonPath('customer.code', 'test');
+-
+-        $this->assertTrue($joiner->isIn($this->testCustomer));
+-        $this->assertSame([$clerk->id], $joiner->fresh()->roleIds());
+-        $this->assertSame(1, CustomerInvite::where('code', $code)->value('uses'));
+-    }
+-
+-    public function test_a_code_is_found_however_it_is_typed(): void
+-    {
+-        $this->invite(['code' => 'ABCD2345']);
+-
+-        $this->joinAs(User::factory()->outside()->create(), ' abcd-2345 ')->assertOk();
+-    }
+-
+-    public function test_joining_twice_keeps_one_membership(): void
+-    {
+-        $this->invite(['code' => 'ABCD2345']);
+-        $joiner = User::factory()->outside()->create();
+-
+-        $this->joinAs($joiner, 'ABCD2345')->assertOk();
+-        $this->joinAs($joiner, 'ABCD2345')->assertOk();
+-
+-        $this->assertSame(1, CustomerUser::where('user_id', $joiner->id)->count());
+-        $this->assertSame(1, CustomerInvite::where('code', 'ABCD2345')->value('uses'));
+-    }
+-
+-    public function test_a_revoked_or_used_up_code_is_refused(): void
+-    {
+-        $this->invite(['code' => 'REVK2345', 'revoked_at' => now()]);
+-        $this->invite(['code' => 'USED2345', 'max_uses' => 1, 'uses' => 1]);
+-
+-        $this->joinAs(User::factory()->outside()->create(), 'REVK2345')->assertStatus(422)->assertJsonPath('message', 'This code is not valid.');
+-        $this->joinAs(User::factory()->outside()->create(), 'USED2345')->assertStatus(422);
+-        $this->joinAs(User::factory()->outside()->create(), 'NOPE2345')->assertStatus(422);
+-    }
+-
+     public function test_non_admins_cannot_manage_invites(): void
+     {
+         Sanctum::actingAs(User::factory()->outside()->create());
+diff --git a/tests/Feature/CustomerJobsTest.php b/tests/Feature/CustomerJobsTest.php
+index bfc9789..cc1fe4d 100644
+--- a/tests/Feature/CustomerJobsTest.php
++++ b/tests/Feature/CustomerJobsTest.php
+@@ -30,18 +30,6 @@ public function test_a_queued_email_runs_in_its_customer(): void
+         $this->assertSame($b->id, CustomerSchema::current()->id);
+     }
+ 
+-    public function test_files_go_to_the_customer_folder(): void
+-    {
+-        $first = $this->customer(config('customers.first_code'));
+-        $other = $this->customer('other');
+-
+-        CustomerSchema::use($other);
+-        $this->assertStringContainsString('customers'.DIRECTORY_SEPARATOR.$other->id, Storage::disk('local')->path('x'));
+-
+-        CustomerSchema::use($first);
+-        $this->assertSame(storage_path('app/private').DIRECTORY_SEPARATOR.'x', Storage::disk('local')->path('x'));
+-    }
+-
+     public function test_each_runs_a_command_for_every_customer(): void
+     {
+         $this->customer('a');
+diff --git a/tests/Feature/CustomerSchemaTest.php b/tests/Feature/CustomerSchemaTest.php
+index e8548a5..e7ec672 100644
+--- a/tests/Feature/CustomerSchemaTest.php
++++ b/tests/Feature/CustomerSchemaTest.php
+@@ -42,18 +42,6 @@ public function test_run_switches_back_afterwards(): void
+         $this->assertSame($a->id, CustomerSchema::current()->id);
+     }
+ 
+-    public function test_the_cache_is_kept_apart_per_customer(): void
+-    {
+-        [$a, $b] = [$this->customer('a'), $this->customer('b')];
+-
+-        CustomerSchema::use($a);
+-        Cache::store('database')->put('k', 'a');
+-        CustomerSchema::use($b);
+-        $this->assertNull(Cache::store('database')->get('k'));
+-        CustomerSchema::use($a);
+-        $this->assertSame('a', Cache::store('database')->get('k'));
+-    }
+-
+     private function customer(string $code): Customer
+     {
+         return Customer::create(['code' => $code, 'name' => strtoupper($code), 'schema_name' => 'cust_'.$code]);
+diff --git a/tests/Feature/CustomerSignInTest.php b/tests/Feature/CustomerSignInTest.php
+index bd49a3d..f60b7fe 100644
+--- a/tests/Feature/CustomerSignInTest.php
++++ b/tests/Feature/CustomerSignInTest.php
+@@ -19,18 +19,6 @@ class CustomerSignInTest extends TestCase
+ {
+     use RefreshDatabase;
+ 
+-    public function test_signing_up_gives_no_customer_and_no_admin(): void
+-    {
+-        User::query()->delete();
+-
+-        $res = $this->postJson('/api/register', ['name' => 'First', 'email' => 'first@example.com', 'email_proof' => SignUpLinks::proofFor('first@example.com'), 'password' => 'secret-pass-123', 'password_confirmation' => 'secret-pass-123'])
+-            ->assertCreated()
+-            ->assertJsonPath('customers', []);
+-
+-        $this->assertNull(PersonalAccessToken::findToken($res->json('token'))->customer_id);
+-        $this->assertFalse(User::where('email', 'first@example.com')->sole()->isAdmin());
+-    }
+-
+     public function test_one_customer_is_picked_automatically(): void
+     {
+         $user = $this->person();
+diff --git a/tests/Feature/GoogleLoginTest.php b/tests/Feature/GoogleLoginTest.php
+index 59959c8..2fae498 100644
+--- a/tests/Feature/GoogleLoginTest.php
++++ b/tests/Feature/GoogleLoginTest.php
+@@ -48,23 +48,6 @@ private function signInAs(array $info): array
+         return $query;
+     }
+ 
+-    public function test_a_new_person_gets_an_account_and_signs_in_with_a_one_time_code(): void
+-    {
+-        $query = $this->signInAs(['sub' => 'g-1', 'email' => 'Ana@Gmail.com', 'email_verified' => true, 'name' => 'Ana']);
+-
+-        $res = $this->postJson('/api/auth/google/exchange', ['code' => $query['google_code']])->assertOk();
+-        $user = User::where('email', 'ana@gmail.com')->sole();
+-        $this->assertSame($user->id, $res->json('user.id'));
+-        $this->assertNotEmpty($res->json('token'));
+-        // As with signing up: no customer and no admin yet; the person makes or joins one next.
+-        $res->assertJsonPath('customers', []);
+-        $this->assertFalse($user->isAdmin());
+-        $this->assertSame('g-1', SocialAccount::where('user_id', $user->id)->value('provider_id'));
+-
+-        // The code works once.
+-        $this->postJson('/api/auth/google/exchange', ['code' => $query['google_code']])->assertUnauthorized();
+-    }
+-
+     public function test_an_existing_user_is_linked_by_verified_email_and_found_by_google_id_after(): void
+     {
+         $user = User::factory()->create(['email' => 'bo@company.mn']);
+@@ -131,20 +114,6 @@ private function phoneSignIn(string $verifier, string $state = ''): array
+         return $query;
+     }
+ 
+-    public function test_a_phone_app_gets_its_code_back_on_its_own_link_and_must_prove_it_started(): void
+-    {
+-        $this->withoutMiddleware(ThrottleRequests::class);
+-        $verifier = str_repeat('v', 64);
+-        $code = $this->phoneSignIn($verifier)['google_code'];
+-
+-        // Without the app's secret (or with a wrong one) the code is spent and useless.
+-        $this->postJson('/api/auth/google/exchange', ['code' => $code])->assertUnauthorized();
+-
+-        $code = $this->phoneSignIn($verifier)['google_code'];
+-        $this->postJson('/api/auth/google/exchange', ['code' => $code, 'verifier' => $verifier])
+-            ->assertOk()->assertJsonPath('user.email', 'bat@gmail.com');
+-    }
+-
+     public function test_a_phone_app_with_a_bad_link_or_challenge_goes_the_web_way(): void
+     {
+         foreach ([['app' => 'javascript:alert(1)//x', 'challenge' => str_repeat('a', 43)], ['app' => 'mn.wand.eam-app', 'challenge' => 'short']] as $q) {
+@@ -152,11 +121,4 @@ public function test_a_phone_app_with_a_bad_link_or_challenge_goes_the_web_way()
+             $this->assertNotNull(session('google_state'), 'a web sign-in keeps its state in the session');
+         }
+     }
+-
+-    public function test_the_providers_say_whether_google_is_set_up(): void
+-    {
+-        $this->getJson('/api/auth/providers')->assertExactJson(['google' => true, 'register' => true, 'single' => false]);
+-        config(['services.google.client_secret' => null]);
+-        $this->getJson('/api/auth/providers')->assertExactJson(['google' => false, 'register' => true, 'single' => false]);
+-    }
+ }
+diff --git a/tests/Feature/R2StorageTest.php b/tests/Feature/R2StorageTest.php
+index f58d202..33855a8 100644
+--- a/tests/Feature/R2StorageTest.php
++++ b/tests/Feature/R2StorageTest.php
+@@ -51,21 +51,4 @@ public function test_without_r2_files_stay_on_the_servers_disk(): void
+         $this->assertSame('local', $disks['local']['driver']);
+         $this->assertSame(storage_path('app/private'), $disks['local']['root']);
+     }
+-
+-    public function test_in_r2_each_other_customer_gets_its_own_folder_and_the_first_keeps_the_root(): void
+-    {
+-        config(['filesystems.disks' => $this->filesystemsWith(self::R2)['disks']]);
+-        $first = Customer::create(['code' => config('customers.first_code'), 'name' => 'First', 'schema_name' => 'first']);
+-        $other = Customer::create(['code' => 'acme', 'name' => 'Acme', 'schema_name' => 'acme']);
+-        $named = Customer::create(['code' => 'beta', 'name' => 'Beta', 'schema_name' => 'beta', 'files_folder' => 'customers\\beta']);
+-
+-        CustomerSchema::use($first);
+-        $this->assertSame('private', config('filesystems.disks.local.root'));
+-        CustomerSchema::use($other);
+-        $this->assertSame('private/customers/'.$other->id, config('filesystems.disks.local.root'));
+-        CustomerSchema::use($named);
+-        $this->assertSame('private/customers/beta', config('filesystems.disks.local.root'));
+-        CustomerSchema::forget();
+-        $this->assertSame('private', config('filesystems.disks.local.root'));
+-    }
+ }
+diff --git a/tests/Feature/SignUpLinkTest.php b/tests/Feature/SignUpLinkTest.php
+deleted file mode 100644
+index 53c46b8..0000000
+--- a/tests/Feature/SignUpLinkTest.php
++++ /dev/null
+@@ -1,84 +0,0 @@
+-<?php
+-
+-namespace Tests\Feature;
+-
+-use App\Models\User;
+-use App\Notifications\SignUpLink;
+-use Illuminate\Foundation\Testing\RefreshDatabase;
+-use Illuminate\Notifications\AnonymousNotifiable;
+-use Illuminate\Support\Facades\Notification;
+-use Tests\TestCase;
+-
+-/** Signing up with an email: a link emailed to it opens the rest of sign-up. */
+-class SignUpLinkTest extends TestCase
+-{
+-    use RefreshDatabase;
+-
+-    protected function setUp(): void
+-    {
+-        parent::setUp();
+-        Notification::fake();
+-    }
+-
+-    /** @return array{email: string, proof: string} what the link emailed to $email carries */
+-    private function linkFor(string $email): array
+-    {
+-        $query = [];
+-        Notification::assertSentTo(new AnonymousNotifiable, SignUpLink::class, function (SignUpLink $mail, array $channels, AnonymousNotifiable $to) use ($email, &$query) {
+-            if (($to->routes['mail'] ?? null) !== $email) {
+-                return false;
+-            }
+-            parse_str((string) parse_url($mail->url, PHP_URL_QUERY), $query);
+-
+-            return str_contains($mail->url, '/register?');
+-        });
+-
+-        return ['email' => $query['email'], 'proof' => $query['proof']];
+-    }
+-
+-    /** @return array<string, string> */
+-    private function account(string $email, ?string $proof): array
+-    {
+-        return ['name' => 'New Person', 'email' => $email, 'password' => 'secret-pass-123', 'password_confirmation' => 'secret-pass-123', 'email_proof' => (string) $proof];
+-    }
+-
+-    public function test_the_emailed_link_lets_the_account_be_made(): void
+-    {
+-        $this->postJson('/api/register/link', ['email' => 'new@example.com'])->assertOk();
+-        $link = $this->linkFor('new@example.com');
+-
+-        $this->postJson('/api/register', $this->account($link['email'], $link['proof']))->assertCreated();
+-        $this->assertNotNull(User::where('email', 'new@example.com')->value('email_verified_at'));
+-    }
+-
+-    public function test_no_account_without_the_links_proof_for_that_email(): void
+-    {
+-        $this->postJson('/api/register', $this->account('new@example.com', null))->assertUnprocessable()->assertJsonValidationErrors('email_proof');
+-        $this->postJson('/api/register', $this->account('new@example.com', 'forged'))->assertUnprocessable()->assertJsonValidationErrors('email');
+-
+-        $this->postJson('/api/register/link', ['email' => 'mine@example.com'])->assertOk();
+-        $this->postJson('/api/register', $this->account('other@example.com', $this->linkFor('mine@example.com')['proof']))
+-            ->assertUnprocessable()->assertJsonValidationErrors('email');
+-
+-        $this->assertSame(0, User::whereIn('email', ['new@example.com', 'other@example.com'])->count());
+-    }
+-
+-    public function test_the_link_runs_out_and_a_new_one_waits_a_minute(): void
+-    {
+-        $this->postJson('/api/register/link', ['email' => 'new@example.com'])->assertOk();
+-        $this->postJson('/api/register/link', ['email' => 'new@example.com'])->assertStatus(429);
+-        $link = $this->linkFor('new@example.com');
+-
+-        $this->travel(61)->minutes();
+-        $this->postJson('/api/register', $this->account($link['email'], $link['proof']))->assertUnprocessable()->assertJsonValidationErrors('email');
+-        $this->postJson('/api/register/link', ['email' => 'new@example.com'])->assertOk();
+-    }
+-
+-    public function test_an_email_with_an_account_gets_no_link(): void
+-    {
+-        $user = User::factory()->create();
+-
+-        $this->postJson('/api/register/link', ['email' => $user->email])->assertUnprocessable()->assertJsonValidationErrors('email');
+-        Notification::assertNothingSent();
+-    }
+-}

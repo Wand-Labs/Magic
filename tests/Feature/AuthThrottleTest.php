@@ -38,27 +38,6 @@ class AuthThrottleTest extends TestCase
         $this->postJson('/api/login', ['email' => $user->email, 'password' => 'password'])->assertTooManyRequests();
     }
 
-    public function test_one_address_cannot_make_more_than_five_accounts_a_minute(): void
-    {
-        for ($i = 0; $i < 5; $i++) {
-            $this->postJson('/api/register', [
-                'name' => "User $i",
-                'email' => "user$i@example.com",
-                'email_proof' => SignUpLinks::proofFor("user$i@example.com"),
-                'password' => 'Secret-pass-123',
-                'password_confirmation' => 'Secret-pass-123',
-            ])->assertCreated();
-        }
-
-        $this->postJson('/api/register', [
-            'name' => 'One more',
-            'email' => 'more@example.com',
-            'email_proof' => SignUpLinks::proofFor('more@example.com'),
-            'password' => 'Secret-pass-123',
-            'password_confirmation' => 'Secret-pass-123',
-        ])->assertTooManyRequests();
-    }
-
     public function test_the_current_password_cannot_be_guessed_with_a_token(): void
     {
         $token = User::factory()->create()->createToken('test')->plainTextToken;

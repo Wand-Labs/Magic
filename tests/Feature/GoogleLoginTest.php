@@ -48,23 +48,6 @@ class GoogleLoginTest extends TestCase
         return $query;
     }
 
-    public function test_a_new_person_gets_an_account_and_signs_in_with_a_one_time_code(): void
-    {
-        $query = $this->signInAs(['sub' => 'g-1', 'email' => 'Ana@Gmail.com', 'email_verified' => true, 'name' => 'Ana']);
-
-        $res = $this->postJson('/api/auth/google/exchange', ['code' => $query['google_code']])->assertOk();
-        $user = User::where('email', 'ana@gmail.com')->sole();
-        $this->assertSame($user->id, $res->json('user.id'));
-        $this->assertNotEmpty($res->json('token'));
-        // As with signing up: no customer and no admin yet; the person makes or joins one next.
-        $res->assertJsonPath('customers', []);
-        $this->assertFalse($user->isAdmin());
-        $this->assertSame('g-1', SocialAccount::where('user_id', $user->id)->value('provider_id'));
-
-        // The code works once.
-        $this->postJson('/api/auth/google/exchange', ['code' => $query['google_code']])->assertUnauthorized();
-    }
-
     public function test_an_existing_user_is_linked_by_verified_email_and_found_by_google_id_after(): void
     {
         $user = User::factory()->create(['email' => 'bo@company.mn']);
@@ -131,32 +114,11 @@ class GoogleLoginTest extends TestCase
         return $query;
     }
 
-    public function test_a_phone_app_gets_its_code_back_on_its_own_link_and_must_prove_it_started(): void
-    {
-        $this->withoutMiddleware(ThrottleRequests::class);
-        $verifier = str_repeat('v', 64);
-        $code = $this->phoneSignIn($verifier)['google_code'];
-
-        // Without the app's secret (or with a wrong one) the code is spent and useless.
-        $this->postJson('/api/auth/google/exchange', ['code' => $code])->assertUnauthorized();
-
-        $code = $this->phoneSignIn($verifier)['google_code'];
-        $this->postJson('/api/auth/google/exchange', ['code' => $code, 'verifier' => $verifier])
-            ->assertOk()->assertJsonPath('user.email', 'bat@gmail.com');
-    }
-
     public function test_a_phone_app_with_a_bad_link_or_challenge_goes_the_web_way(): void
     {
         foreach ([['app' => 'javascript:alert(1)//x', 'challenge' => str_repeat('a', 43)], ['app' => 'mn.wand.eam-app', 'challenge' => 'short']] as $q) {
             $this->get('/auth/google/redirect?'.http_build_query($q))->assertRedirect();
             $this->assertNotNull(session('google_state'), 'a web sign-in keeps its state in the session');
         }
-    }
-
-    public function test_the_providers_say_whether_google_is_set_up(): void
-    {
-        $this->getJson('/api/auth/providers')->assertExactJson(['google' => true, 'register' => true, 'single' => false]);
-        config(['services.google.client_secret' => null]);
-        $this->getJson('/api/auth/providers')->assertExactJson(['google' => false, 'register' => true, 'single' => false]);
     }
 }

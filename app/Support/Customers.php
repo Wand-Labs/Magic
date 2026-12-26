@@ -48,6 +48,8 @@ class Customers
      */
     public static function create(User $owner, string $name): Customer
     {
+        abort_if(self::single(), 403, __('Accounts are added by an administrator.'));
+
         $real = self::realSchemas();
         $customer = null;
         $sql = '';

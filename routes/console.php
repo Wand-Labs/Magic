@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\Company;
 use App\Models\Customer;
 use App\Models\CustomerUser;
 use App\Models\Role;
@@ -17,9 +16,6 @@ use App\Support\DbDialect;
 use App\Support\DefaultMetas;
 use App\Support\EBarimtReceipts;
 use App\Support\ExchangeRates;
-use App\Support\Market\Companies;
-use App\Support\Market\Escrow;
-use App\Support\Market\Tenders;
 use App\Support\PasswordLinks;
 use App\Support\RecordPayments;
 use App\Support\ScheduledForms;
@@ -123,29 +119,6 @@ Artisan::command('contents:prune', function () {
 })->purpose('Delete uploads never saved to a record');
 
 Schedule::command('customers:each contents:prune')->daily()->onOneServer();
-
-/** Reads market companies from ХУР again: a liquidated one is frozen. Each is looked at weekly. */
-Artisan::command('market:recheck-companies', function () {
-    $due = Company::where('checked_at', '<', now()->subDays(7))->orderBy('checked_at')->limit(200)->get();
-    $changed = $due->filter(fn (Company $company) => Companies::recheck($company))->count();
-    $this->line("{$due->count()} companies checked, {$changed} changed.");
-})->purpose('Check market companies against ХУР again');
-
-Schedule::command('customers:each market:recheck-companies --only='.config('customers.first_code'))->daily()->onOneServer();
-
-/** Pays out escrow steps the vendor asked for and the buyer left unanswered; frozen ones wait. */
-Artisan::command('market:release-due', function () {
-    $this->line(Escrow::autoRelease().' payment steps released.');
-})->purpose('Release requested escrow steps whose wait is over');
-
-Schedule::command('customers:each market:release-due --only='.config('customers.first_code'))->hourly()->onOneServer();
-
-/** Closes tenders past their close date and ends final-offer rounds past theirs. */
-Artisan::command('market:close-tenders', function () {
-    $this->line(Tenders::closeDue().' tenders moved.');
-})->purpose('Close tenders and final rounds whose time is up');
-
-Schedule::command('customers:each market:close-tenders --only='.config('customers.first_code'))->everyMinute()->withoutOverlapping()->onOneServer();
 
 /** Writes database/schema/customer-core.sql from this schema: what every new customer schema starts from. */
 Artisan::command('customers:dump-main', function () {

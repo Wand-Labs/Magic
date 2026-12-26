@@ -28,19 +28,6 @@ use App\Http\Controllers\Api\V1\Integration\ResourceController as IntegrationRes
 use App\Http\Controllers\Api\V1\Integration\WebhookController as IntegrationWebhookController;
 use App\Http\Controllers\Api\V1\IntegrationsController;
 use App\Http\Controllers\Api\V1\LanguageController;
-use App\Http\Controllers\Api\V1\Market\BidController;
-use App\Http\Controllers\Api\V1\Market\CategoryController;
-use App\Http\Controllers\Api\V1\Market\CompanyController;
-use App\Http\Controllers\Api\V1\Market\ContractController;
-use App\Http\Controllers\Api\V1\Market\DanController;
-use App\Http\Controllers\Api\V1\Market\EscrowController;
-use App\Http\Controllers\Api\V1\Market\EvaluationController;
-use App\Http\Controllers\Api\V1\Market\FeeController;
-use App\Http\Controllers\Api\V1\Market\NegotiationController;
-use App\Http\Controllers\Api\V1\Market\PaymentController;
-use App\Http\Controllers\Api\V1\Market\ReviewController;
-use App\Http\Controllers\Api\V1\Market\TenderApplicationController;
-use App\Http\Controllers\Api\V1\Market\TenderController;
 use App\Http\Controllers\Api\V1\MatrixController;
 use App\Http\Controllers\Api\V1\MenuStyleController;
 use App\Http\Controllers\Api\V1\MetaActionController;
@@ -119,7 +106,6 @@ Route::match(['get', 'post'], '/payments/callback/{customer}/{token}', [RecordPa
 // Meta's webhook for a company's Facebook Page and Instagram messages (SocialWebhookController).
 Route::get('/social/webhook/{customer}/{token}', [SocialWebhookController::class, 'verify'])->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:60,1');
 Route::post('/social/webhook/{customer}/{token}', [SocialWebhookController::class, 'receive'])->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:600,1');
-Route::match(['get', 'post'], '/market/payments/{payment}/callback', [PaymentController::class, 'callback'])->whereNumber('payment')->middleware('throttle:60,1');
 
 // Signed in, inside a customer or not yet: the profile and leaving.
 Route::middleware(['auth:sanctum', 'customer:optional'])->group(function () {
@@ -153,77 +139,7 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
     Route::get('/metas/{meta}/shares', [MetaLibraryController::class, 'shares']);
     Route::put('/metas/{meta}/shares', [MetaLibraryController::class, 'share']);
 
-    // The market: verifying people (DAN) and the companies they act for (ХУР).
-    Route::post('/market/dan/start', [DanController::class, 'start'])->middleware('throttle:login');
-    Route::get('/market/me', [DanController::class, 'me']);
-    Route::post('/market/companies', [CompanyController::class, 'store']);
-    Route::post('/market/companies/{company}/representations', [CompanyController::class, 'requestRepresentation'])->whereNumber('company');
-    Route::get('/market/companies/{company}/members', [CompanyController::class, 'members'])->whereNumber('company');
-    Route::patch('/market/companies/{company}/members/{member}', [CompanyController::class, 'updateMember'])->whereNumber(['company', 'member']);
-    Route::delete('/market/companies/{company}/members/{member}', [CompanyController::class, 'removeMember'])->whereNumber(['company', 'member']);
-    Route::post('/market/companies/{company}/invites', [CompanyController::class, 'invite'])->whereNumber('company');
-    Route::post('/market/invites/{token}/accept', [CompanyController::class, 'acceptInvite'])->middleware('throttle:30,1');
-    Route::get('/market/approvals/{token}', [CompanyController::class, 'approval'])->middleware('throttle:60,1');
-    Route::post('/market/approvals/{token}', [CompanyController::class, 'decideApproval'])->middleware('throttle:30,1');
-    Route::get('/market/reviews', [ReviewController::class, 'index']);
-    Route::get('/market/reviews/{representation}/file', [ReviewController::class, 'file'])->whereNumber('representation');
-    Route::post('/market/reviews/{representation}/decide', [ReviewController::class, 'decide'])->whereNumber('representation');
     Route::get('/screens', [ScreenController::class, 'index']);
-    Route::get('/market/categories', [CategoryController::class, 'index']);
-    Route::post('/market/categories/{category}/follow', [CategoryController::class, 'follow']);
-    Route::delete('/market/categories/{category}/follow', [CategoryController::class, 'unfollow']);
-    Route::get('/market/tenders', [TenderController::class, 'index']);
-    Route::get('/market/tenders/mine', [TenderController::class, 'mine']);
-    Route::post('/market/tenders', [TenderController::class, 'store']);
-    Route::get('/market/tenders/{tender}', [TenderController::class, 'show']);
-    Route::put('/market/tenders/{tender}', [TenderController::class, 'update']);
-    Route::post('/market/tenders/{tender}/publish', [TenderController::class, 'publish']);
-    Route::post('/market/tenders/{tender}/cancel', [TenderController::class, 'cancel']);
-    Route::post('/market/tenders/{tender}/files', [TenderController::class, 'addFile']);
-    Route::post('/market/tenders/{tender}/bids', [BidController::class, 'store']);
-    Route::get('/market/bids', [BidController::class, 'index']);
-    Route::get('/market/bids/{bid}', [BidController::class, 'show']);
-    Route::post('/market/bids/{bid}/withdraw', [BidController::class, 'withdraw']);
-    Route::get('/market/bids/{bid}/files/{content}', [BidController::class, 'file']);
-    Route::get('/market/tenders/{tender}/evaluation', [EvaluationController::class, 'show']);
-    Route::post('/market/tenders/{tender}/evaluation/start', [EvaluationController::class, 'start']);
-    Route::post('/market/bid-specs/{answer}/override', [EvaluationController::class, 'override']);
-    Route::post('/market/tenders/{tender}/award', [EvaluationController::class, 'award']);
-    Route::post('/market/bids/{bid}/overturn', [EvaluationController::class, 'overturn']);
-    Route::post('/market/tenders/{tender}/shortlist', [NegotiationController::class, 'shortlist']);
-    Route::post('/market/tenders/{tender}/final-round', [NegotiationController::class, 'finalRound']);
-    Route::post('/market/tenders/{tender}/finish-negotiation', [NegotiationController::class, 'finish']);
-    Route::get('/market/bids/{bid}/messages', [NegotiationController::class, 'messages']);
-    Route::post('/market/bids/{bid}/messages', [NegotiationController::class, 'message']);
-    Route::post('/market/bids/{bid}/revise', [NegotiationController::class, 'revise']);
-    Route::get('/market/tenders/{tender}/applications', [TenderApplicationController::class, 'index']);
-    Route::post('/market/tenders/{tender}/applications', [TenderApplicationController::class, 'store']);
-    Route::post('/market/tender-applications/{application}/decide', [TenderApplicationController::class, 'decide']);
-    Route::get('/market/tender-applications/{application}/files/{content}', [TenderApplicationController::class, 'file']);
-    Route::get('/market/tender-files/{file}', [TenderController::class, 'file']);
-    Route::delete('/market/tender-files/{file}', [TenderController::class, 'deleteFile']);
-    Route::get('/market/fees', [FeeController::class, 'index']);
-    Route::put('/market/fees', [FeeController::class, 'update']);
-    Route::get('/market/contracts', [ContractController::class, 'index']);
-    Route::post('/market/contracts', [ContractController::class, 'store']);
-    Route::get('/market/contracts/{contract}', [ContractController::class, 'show'])->whereNumber('contract');
-    Route::put('/market/contracts/{contract}', [ContractController::class, 'update'])->whereNumber('contract');
-    Route::post('/market/contracts/{contract}/cancel', [ContractController::class, 'cancel'])->whereNumber('contract');
-    Route::post('/market/contracts/{contract}/sign', [ContractController::class, 'sign'])->whereNumber('contract');
-    foreach (['start', 'deliver', 'confirm', 'reject', 'rate'] as $action) {
-        Route::post("/market/contracts/{contract}/{$action}", [ContractController::class, $action])->whereNumber('contract');
-    }
-    Route::get('/market/contracts/{contract}/pdf', [ContractController::class, 'pdf'])->whereNumber('contract');
-    Route::post('/market/contracts/{contract}/disputes', [EscrowController::class, 'openDispute'])->whereNumber('contract');
-    Route::post('/market/contract-steps/{step}/fund', [EscrowController::class, 'fund'])->whereNumber('step');
-    Route::post('/market/contract-steps/{step}/request', [EscrowController::class, 'request'])->whereNumber('step');
-    Route::post('/market/contract-steps/{step}/release', [EscrowController::class, 'release'])->whereNumber('step');
-    Route::post('/market/contract-steps/{step}/reject-release', [EscrowController::class, 'rejectRelease'])->whereNumber('step');
-    Route::get('/market/disputes', [EscrowController::class, 'disputes']);
-    Route::post('/market/disputes/{dispute}/decide', [EscrowController::class, 'decide'])->whereNumber('dispute');
-    Route::get('/market/payments', [PaymentController::class, 'index']);
-    Route::get('/market/payments/{payment}', [PaymentController::class, 'show'])->whereNumber('payment');
-    Route::get('/market/payments/{payment}/receipt', [PaymentController::class, 'receipt'])->whereNumber('payment');
 
     // The signed-in user's own profile.
     Route::put('/user/theme', [ThemeController::class, 'mine']);

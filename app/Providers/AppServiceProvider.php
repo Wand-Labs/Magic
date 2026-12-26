@@ -3,18 +3,12 @@
 namespace App\Providers;
 
 use App\Models\PersonalAccessToken;
-use App\Support\Market\Dan\DanDriver;
-use App\Support\Market\Khur\FakeKhurDriver;
-use App\Support\Market\Khur\KhurDriver;
-use App\Support\Market\Pay\PaymentDriver;
-use App\Support\Market\Pay\QPayDriver;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
-use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,23 +17,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // The market's DAN connection: none exists until the government agreement does.
-        $this->app->bind(DanDriver::class, function () {
-            throw new RuntimeException('No DAN driver is connected yet.');
-        });
-        // The market's ХУР connection, likewise fake for now.
-        $this->app->bind(KhurDriver::class, function () {
-            if (config('market.khur.driver') !== 'fake') {
-                throw new RuntimeException('Only the fake ХУР driver exists yet.');
-            }
-
-            return new FakeKhurDriver;
-        });
-        // Where market fees and escrow are paid: QPay.
-        $this->app->bind(PaymentDriver::class, fn () => match (config('market.payments.driver')) {
-            'qpay' => new QPayDriver,
-            default => throw new RuntimeException('Unknown market payment driver.'),
-        });
+        //
     }
 
     /**
@@ -50,11 +28,8 @@ class AppServiceProvider extends ServiceProvider
         // Tokens live in the main schema and carry the customer they work in.
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
 
-        // Tests run main and customer tables in one database; elsewhere main migrations run on their own
-        // (migrate --database=main --path=database/migrations/main).
-        if ($this->app->runningUnitTests()) {
-            $this->loadMigrationsFrom(database_path('migrations/main'));
-        }
+        // One database: the users and logins migrations run with the rest.
+        $this->loadMigrationsFrom(database_path('migrations/main'));
 
         // Guests on public metas (a portal): reads and sends per address; signed-in users are not limited.
         // The token is read here (sanctum guard): this can run before auth.optional picks that guard,

@@ -11,7 +11,7 @@ return [
      * (they get an email to set their password), Google signs in only people already added, and
      * making or joining customers and invite codes are off. Set up with php artisan app:single-setup.
      */
-    'single' => (bool) env('APP_SINGLE', false),
+    'single' => true,
 
     /** New customer schemas are named this plus a random part. */
     'schema_prefix' => 'cust_',

@@ -7,7 +7,7 @@ use App\Models\Meta;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\Access;
-use App\Support\Market\MarketNotify;
+use App\Support\UserNotify;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -149,7 +149,7 @@ class MetaLibraryController extends Controller
             DB::table('meta_shares')->insert($added->map(fn (int $id) => ['meta_id' => $meta->id, 'user_id' => $id, 'shared_by' => $user->id, 'created_at' => now()])->values()->all());
         });
         foreach (User::whereIn('id', $added)->get() as $person) {
-            MarketNotify::send($person, __(':name shared :meta with you', ['name' => $user->name, 'meta' => $meta->name]), null, "/metas/{$meta->id}");
+            UserNotify::send($person, __(':name shared :meta with you', ['name' => $user->name, 'meta' => $meta->name]), null, "/metas/{$meta->id}");
         }
 
         return response()->json(['shared' => $wanted->count(), 'added' => $added->count()]);

@@ -42,18 +42,6 @@ class CustomerSchemaTest extends TestCase
         $this->assertSame($a->id, CustomerSchema::current()->id);
     }
 
-    public function test_the_cache_is_kept_apart_per_customer(): void
-    {
-        [$a, $b] = [$this->customer('a'), $this->customer('b')];
-
-        CustomerSchema::use($a);
-        Cache::store('database')->put('k', 'a');
-        CustomerSchema::use($b);
-        $this->assertNull(Cache::store('database')->get('k'));
-        CustomerSchema::use($a);
-        $this->assertSame('a', Cache::store('database')->get('k'));
-    }
-
     private function customer(string $code): Customer
     {
         return Customer::create(['code' => $code, 'name' => strtoupper($code), 'schema_name' => 'cust_'.$code]);

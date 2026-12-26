@@ -1,13 +1,13 @@
 <?php
 
-namespace App\Support\Market;
+namespace App\Support;
 
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Support\Realtime;
 
 /** Tells a user about something on the market, in their notifications. */
-class MarketNotify
+class UserNotify
 {
     /** @param  string  $type  info, success, alert or danger */
     public static function send(User $to, string $title, ?string $body = null, ?string $link = null, string $type = 'info'): void

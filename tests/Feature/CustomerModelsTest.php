@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\CompanyMember;
 use App\Models\Customer;
 use App\Models\CustomerInvite;
 use App\Models\CustomerUser;
@@ -54,7 +53,7 @@ class CustomerModelsTest extends TestCase
         $role = Role::create(['code' => 'clerk', 'name' => 'Clerk']);
 
         // Reached from User (main), these must name their connection, or they'd follow User into main.
-        foreach ([Role::class, UserNotification::class, CompanyMember::class] as $model) {
+        foreach ([Role::class, UserNotification::class] as $model) {
             $this->assertSame('customer', (new $model)->getConnectionName(), $model);
         }
         $user->roles()->attach($role->id);

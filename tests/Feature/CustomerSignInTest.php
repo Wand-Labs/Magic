@@ -19,18 +19,6 @@ class CustomerSignInTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_signing_up_gives_no_customer_and_no_admin(): void
-    {
-        User::query()->delete();
-
-        $res = $this->postJson('/api/register', ['name' => 'First', 'email' => 'first@example.com', 'email_proof' => SignUpLinks::proofFor('first@example.com'), 'password' => 'secret-pass-123', 'password_confirmation' => 'secret-pass-123'])
-            ->assertCreated()
-            ->assertJsonPath('customers', []);
-
-        $this->assertNull(PersonalAccessToken::findToken($res->json('token'))->customer_id);
-        $this->assertFalse(User::where('email', 'first@example.com')->sole()->isAdmin());
-    }
-
     public function test_one_customer_is_picked_automatically(): void
     {
         $user = $this->person();

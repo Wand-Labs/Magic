@@ -51,21 +51,4 @@ class R2StorageTest extends TestCase
         $this->assertSame('local', $disks['local']['driver']);
         $this->assertSame(storage_path('app/private'), $disks['local']['root']);
     }
-
-    public function test_in_r2_each_other_customer_gets_its_own_folder_and_the_first_keeps_the_root(): void
-    {
-        config(['filesystems.disks' => $this->filesystemsWith(self::R2)['disks']]);
-        $first = Customer::create(['code' => config('customers.first_code'), 'name' => 'First', 'schema_name' => 'first']);
-        $other = Customer::create(['code' => 'acme', 'name' => 'Acme', 'schema_name' => 'acme']);
-        $named = Customer::create(['code' => 'beta', 'name' => 'Beta', 'schema_name' => 'beta', 'files_folder' => 'customers\\beta']);
-
-        CustomerSchema::use($first);
-        $this->assertSame('private', config('filesystems.disks.local.root'));
-        CustomerSchema::use($other);
-        $this->assertSame('private/customers/'.$other->id, config('filesystems.disks.local.root'));
-        CustomerSchema::use($named);
-        $this->assertSame('private/customers/beta', config('filesystems.disks.local.root'));
-        CustomerSchema::forget();
-        $this->assertSame('private', config('filesystems.disks.local.root'));
-    }
 }

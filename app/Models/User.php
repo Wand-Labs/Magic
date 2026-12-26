@@ -160,12 +160,6 @@ class User extends Authenticatable
             : null);
     }
 
-    /** The companies this user acts for, with their rights in each. */
-    public function companyMemberships(): HasMany
-    {
-        return $this->hasMany(CompanyMember::class);
-    }
-
     /** Whether DAN has confirmed who this person is. */
     public function isVerified(): bool
     {

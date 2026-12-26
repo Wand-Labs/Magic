@@ -30,18 +30,6 @@ class CustomerJobsTest extends TestCase
         $this->assertSame($b->id, CustomerSchema::current()->id);
     }
 
-    public function test_files_go_to_the_customer_folder(): void
-    {
-        $first = $this->customer(config('customers.first_code'));
-        $other = $this->customer('other');
-
-        CustomerSchema::use($other);
-        $this->assertStringContainsString('customers'.DIRECTORY_SEPARATOR.$other->id, Storage::disk('local')->path('x'));
-
-        CustomerSchema::use($first);
-        $this->assertSame(storage_path('app/private').DIRECTORY_SEPARATOR.'x', Storage::disk('local')->path('x'));
-    }
-
     public function test_each_runs_a_command_for_every_customer(): void
     {
         $this->customer('a');
