@@ -100,7 +100,7 @@ class MetaVersions
             $parts[$name] = ($part['scope'])(DB::table($part['table']), $metaId)->orderBy('id')->get()->map(fn ($r) => (array) $r)->all();
         }
 
-        return ['meta' => (array) $meta, 'parts' => $parts];
+        return ['meta' => (array) $meta + CodeBlocks::values($metaId), 'parts' => $parts];
     }
 
     /** What a snapshot defines, without when or by whom: equal hashes, same meta. */
@@ -215,12 +215,14 @@ class MetaVersions
                 abort_if($meta === null, 422, 'This version’s meta type no longer exists, so it cannot be restored.');
                 $meta['updated_at'] = now();
                 $meta['updated_by'] = $user?->id;
+                $code = CodeBlocks::pull($meta);
                 if (DB::table('metas')->where('id', $id)->exists()) {
                     DB::table('metas')->where('id', $id)->update($meta);
                 } else {
                     abort_if(DB::table('metas')->where('code', $meta['code'])->exists(), 422, __('Another meta has the code ":code" now, so this one cannot come back.', ['code' => $meta['code']]));
                     DB::table('metas')->insert($meta);
                 }
+                CodeBlocks::write($id, $code);
 
                 $parts = self::parts();
                 // Rows added since go first, last part first, so nothing points at them.

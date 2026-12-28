@@ -36,7 +36,9 @@ class MetaCopy
             $row['name'] = $name;
             $row['created_by'] = $row['updated_by'] = $user?->id;
             $row['created_at'] = $row['updated_at'] = now();
+            $code = CodeBlocks::pull($row);
             $id = DB::table('metas')->insertGetId($row);
+            CodeBlocks::write($id, $code);
             self::copyParts($source->id, $id, $user);
             Translations::forget($id);
 
@@ -63,7 +65,9 @@ class MetaCopy
             unset($row['code'], $row['name'], $row['created_by'], $row['created_at']);
             $row['updated_by'] = $user?->id;
             $row['updated_at'] = now();
+            $code = CodeBlocks::pull($row);
             DB::table('metas')->where('id', $target->id)->update($row);
+            CodeBlocks::write($target->id, $code);
             self::copyParts($source->id, $target->id, $user);
             Translations::forget($target->id);
 
@@ -74,7 +78,7 @@ class MetaCopy
     /** The meta's row as it is stored, without its id. */
     private static function metaRow(int $id): array
     {
-        $row = (array) DB::table('metas')->find($id);
+        $row = ((array) DB::table('metas')->find($id) + CodeBlocks::values($id));
         unset($row['id']);
 
         return $row;

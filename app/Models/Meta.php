@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\MetaConfig;
 use App\Models\Concerns\HasCalendarSettings;
+use App\Models\Concerns\HasCodeBlocks;
 use App\Models\Concerns\HasMetaLinks;
 use App\Models\Concerns\HasSettingTables;
 use Illuminate\Database\Eloquent\Model;
@@ -21,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Meta extends Model
 {
     use HasCalendarSettings;
+    use HasCodeBlocks;
     use HasMetaLinks;
     use HasSettingTables;
 

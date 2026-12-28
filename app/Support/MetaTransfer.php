@@ -140,7 +140,9 @@ class MetaTransfer
                     $entry['version_id'] = (MetaVersions::saveIfChanged($found, $user, $note) ?? MetaVersions::matching($found))?->id;
                     array_push($state->warnings, ...MetaCopy::clear($found));
                     unset($values['created_by'], $values['created_at']);
+                    $code = CodeBlocks::pull($values);
                     DB::table('metas')->where('id', $found)->update($values);
+                    CodeBlocks::write($found, $code);
                     $new = $found;
                 } else {
                     if ($action === 'copy') {
@@ -148,7 +150,9 @@ class MetaTransfer
                     }
                     $values['created_by'] = $user?->id;
                     $values['created_at'] = now();
+                    $code = CodeBlocks::pull($values);
                     $new = DB::table('metas')->insertGetId($values);
+                    CodeBlocks::write($new, $code);
                 }
                 $entry['id'] = $new;
                 $state->maps['metas'][$old] = $new;

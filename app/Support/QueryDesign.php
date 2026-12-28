@@ -533,7 +533,7 @@ class QueryDesign
      */
     public static function sources(): array
     {
-        return Meta::with('type')->whereNotNull('query_string')->where('query_string', '<>', '')->orderBy('name')->get()
+        return Meta::with('type')->whereIn('id', DB::table('meta_query_map')->select('meta_id'))->orderBy('name')->get()
             ->filter(fn (Meta $m) => self::isSelect($m))
             ->map(fn (Meta $m) => ['id' => $m->id, 'code' => $m->code, 'name' => $m->name, 'type' => $m->type?->code, 'params' => self::namedParams((string) $m->query_string)])
             ->values()->all();
@@ -849,7 +849,7 @@ class QueryDesign
     /** A stored query's SQL, with what fills its :named parameters put in (see checkBind). */
     private static function sourceSql(int $metaId, array $bind = []): string
     {
-        return self::bindSql(rtrim(trim((string) Meta::whereKey($metaId)->value('query_string')), ';'), $bind);
+        return self::bindSql(rtrim(trim((string) Meta::find($metaId)?->query_string), ';'), $bind);
     }
 
     /** SQL with what fills its :named parameters put in. */

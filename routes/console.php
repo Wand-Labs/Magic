@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\AppFiles;
+use App\Support\CodeFiles;
 use App\Models\Customer;
 use App\Models\CustomerUser;
 use App\Models\Role;
@@ -183,3 +185,20 @@ Artisan::command('app:single-setup {--name= : The organisation\'s name} {--admin
 
     return 0;
 })->purpose('Set up the single edition: its one customer and first administrator');
+
+Artisan::command('metas:export {--app= : Code of one app: its screens too} {--path=metas}', function () {
+    $path = base_path($this->option('path'));
+    $app = $this->option('app');
+    $count = $app ? AppFiles::export($app, $path) : CodeFiles::export($path);
+    $this->info($app ? "Wrote {$count} metas of {$app}." : "Wrote {$count} queries and scripts.");
+})->purpose('Write metas, queries and scripts to files');
+
+Artisan::command('metas:import {--path=metas} {--dry-run}', function () {
+    $path = base_path($this->option('path'));
+    $dryRun = (bool) $this->option('dry-run');
+    // A folder with app.json holds one app's metas too.
+    $lines = is_file("{$path}/app.json") ? AppFiles::import($path, $dryRun) : CodeFiles::import($path, $dryRun);
+    foreach ($lines as $line) {
+        $this->line($line);
+    }
+})->purpose('Load metas, queries and scripts from files');
