@@ -99,7 +99,7 @@ class AuthController extends Controller
     /**
      * POST /set-password {token, email, password, password_confirmation}: the link in a
      * set-password email (see PasswordLinks) or a reset email (forgotPassword). Sets the
-     * password, then signs in like a login.
+     * password, signs the user out everywhere, then signs in like a login.
      */
     public function setPassword(Request $request): JsonResponse
     {
@@ -114,6 +114,7 @@ class AuthController extends Controller
             // The link came to their inbox, so the address is theirs.
             $user->email_verified_at ??= now();
             $user->save();
+            $user->tokens()->delete();
         };
         // Both kinds of link keep their token in the same table; a reset link's token starts with
         // RESET_PREFIX, so each is checked against its own broker's time limit (an hour, a week).

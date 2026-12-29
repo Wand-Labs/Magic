@@ -80,19 +80,6 @@ INSERT INTO proc_item_categories VALUES
 	(2, 'JOB', 'Jobs', true, false, true, 'job', NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
 	(3, 'ASSET', 'Fixed assets', false, true, false, 'pcs', NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56');
 
-INSERT INTO crm_customer_types VALUES
-	(1, 'customer', 'Customer', false, true, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(2, 'supplier', 'Supplier', true, true, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(3, 'transporter', 'Transporter', false, true, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(4, 'employer', 'Employer', false, true, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(5, 'partner', 'Partner', false, true, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56');
-
-INSERT INTO market_fees VALUES
-	(1, 'posting', 'fixed', 10000.00, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(2, 'bidding', 'fixed', 5000.00, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(3, 'contract', 'percent', 1.00, '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(4, 'middleman', 'percent', 2.00, '2026-12-26 12:32:56', '2026-12-26 12:32:56');
-
 INSERT INTO meta_params VALUES
 	(9, 1, 'metas_home', 'metas_home', NULL, 'Home', 'string', NULL, NULL, 'home', 1, 11, false, true, false, false, false, false, false, false, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', NULL, NULL, NULL, false, false, NULL, NULL),
 	(1, 2, 'metas', 'metas', NULL, 'Metas', 'string', NULL, NULL, 'grid', 1, 2, false, true, false, false, false, false, false, false, NULL, NULL, NULL, NULL, NULL, NULL, '2026-12-26 12:32:56', '2026-12-26 12:32:56', NULL, NULL, NULL, false, false, NULL, NULL),
@@ -125,15 +112,6 @@ INSERT INTO meta_params VALUES
 INSERT INTO roles VALUES
 	(1, 'admin', 'Administrator', 'Sees and changes everything, including roles and permissions.', '2026-12-26 12:32:55', '2026-12-26 12:32:55', NULL);
 
-INSERT INTO school_events VALUES
-	(1, 'Open morning', '2026-11-14', '09:30 to 12:00', 'Main hall', 'Families thinking of joining', '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(2, 'Parent and teacher meetings', '2026-11-26', '16:00 to 19:00', 'Classrooms', 'Current families', '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(3, 'Winter concert', '2026-12-17', '18:00 to 19:30', 'Main hall', 'Everyone welcome', '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(4, 'Last day of autumn term', '2026-12-18', 'School ends at 13:00', NULL, 'All students', '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(5, 'Spring term begins', '2027-01-06', '08:30', NULL, 'All students', '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(6, 'Open morning', '2027-01-23', '09:30 to 12:00', 'Main hall', 'Families thinking of joining', '2026-12-26 12:32:56', '2026-12-26 12:32:56'),
-	(7, 'Applications close for September 2027', '2027-02-26', NULL, NULL, 'Families applying', '2026-12-26 12:32:56', '2026-12-26 12:32:56');
-
 SELECT pg_catalog.setval('autonumbers_id_seq', 1, false);
 
 SELECT pg_catalog.setval('cal_events_id_seq', 1, false);
@@ -152,50 +130,6 @@ SELECT pg_catalog.setval('climb_busy_hours_id_seq', 1, false);
 
 SELECT pg_catalog.setval('climb_sessions_id_seq', 1, false);
 
-SELECT pg_catalog.setval('cm_alerts_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_collaterals_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_completion_act_lines_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_completion_acts_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_contract_lines_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_contract_parties_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_contract_penalties_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_contract_terms_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_contract_types_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_contracts_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_extensions_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_fines_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_payment_schedules_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_payments_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_penalty_types_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_performance_reviews_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_progress_reports_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_term_templates_id_seq', 1, false);
-
-SELECT pg_catalog.setval('cm_terminations_id_seq', 1, false);
-
-SELECT pg_catalog.setval('companies_id_seq', 1, false);
-
-SELECT pg_catalog.setval('company_invites_id_seq', 1, false);
-
-SELECT pg_catalog.setval('company_members_id_seq', 1, false);
-
 SELECT pg_catalog.setval('config_id_seq', 1, false);
 
 SELECT pg_catalog.setval('config_user_value_id_seq', 1, false);
@@ -205,64 +139,6 @@ SELECT pg_catalog.setval('config_value_id_seq', 1, false);
 SELECT pg_catalog.setval('content_map_id_seq', 1, false);
 
 SELECT pg_catalog.setval('contents_id_seq', 1, false);
-
-SELECT pg_catalog.setval('contract_disputes_id_seq', 1, false);
-
-SELECT pg_catalog.setval('contract_events_id_seq', 1, false);
-
-SELECT pg_catalog.setval('contract_items_id_seq', 1, false);
-
-SELECT pg_catalog.setval('contract_signatures_id_seq', 1, false);
-
-SELECT pg_catalog.setval('contract_steps_id_seq', 1, false);
-
-SELECT pg_catalog.setval('contracts_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_activities_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_addresses_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_complaints_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_contacts_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_customer_categories_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_customer_type_dtl_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_customer_types_id_seq', 5, true);
-
-SELECT pg_catalog.setval('crm_customers_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_feedback_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_invoice_lines_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_invoices_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_lead_conversions_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_leads_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_opportunities_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_payments_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_price_list_lines_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_price_lists_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_quotation_lines_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_quotations_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_sales_order_lines_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_sales_orders_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_task_reminders_id_seq', 1, false);
-
-SELECT pg_catalog.setval('crm_tasks_id_seq', 1, false);
 
 SELECT pg_catalog.setval('customer_domains_id_seq', 1, false);
 
@@ -306,8 +182,6 @@ SELECT pg_catalog.setval('eam_work_order_parts_id_seq', 1, false);
 
 SELECT pg_catalog.setval('eam_work_orders_id_seq', 1, false);
 
-SELECT pg_catalog.setval('escrow_entries_id_seq', 1, false);
-
 SELECT pg_catalog.setval('exchange_rates_id_seq', 1, false);
 
 SELECT pg_catalog.setval('failed_jobs_id_seq', 1, false);
@@ -327,36 +201,6 @@ SELECT pg_catalog.setval('lms_lessons_id_seq', 1, false);
 SELECT pg_catalog.setval('lms_sessions_id_seq', 1, false);
 
 SELECT pg_catalog.setval('lms_students_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_bid_lines_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_bid_specs_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_bids_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_categories_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_category_follows_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_category_specs_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_fees_id_seq', 4, true);
-
-SELECT pg_catalog.setval('market_tender_applications_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_tender_awards_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_tender_events_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_tender_files_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_tender_items_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_tender_messages_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_tender_specs_id_seq', 1, false);
-
-SELECT pg_catalog.setval('market_tenders_id_seq', 1, false);
 
 SELECT pg_catalog.setval('meta_actions_id_seq', 1, false);
 
@@ -406,8 +250,6 @@ SELECT pg_catalog.setval('patch_metas_id_seq', 1, false);
 
 SELECT pg_catalog.setval('patches_id_seq', 1, false);
 
-SELECT pg_catalog.setval('payments_id_seq', 1, false);
-
 SELECT pg_catalog.setval('personal_access_tokens_id_seq', 1, false);
 
 SELECT pg_catalog.setval('pm_projects_id_seq', 1, false);
@@ -432,23 +274,13 @@ SELECT pg_catalog.setval('proc_supplier_types_id_seq', 1, false);
 
 SELECT pg_catalog.setval('proc_suppliers_id_seq', 1, false);
 
-SELECT pg_catalog.setval('ratings_id_seq', 1, false);
-
 SELECT pg_catalog.setval('record_log_id_seq', 1, false);
-
-SELECT pg_catalog.setval('representation_requests_id_seq', 1, false);
 
 SELECT pg_catalog.setval('role_log_id_seq', 1, false);
 
 SELECT pg_catalog.setval('roles_id_seq', 1, true);
 
 SELECT pg_catalog.setval('schedules_id_seq', 1, false);
-
-SELECT pg_catalog.setval('school_enquiries_id_seq', 1, false);
-
-SELECT pg_catalog.setval('school_events_id_seq', 7, true);
-
-SELECT pg_catalog.setval('school_visit_requests_id_seq', 1, false);
 
 SELECT pg_catalog.setval('session_values_id_seq', 1, false);
 
@@ -479,8 +311,6 @@ SELECT pg_catalog.setval('translations_id_seq', 1, false);
 SELECT pg_catalog.setval('user_notifications_id_seq', 1, false);
 
 SELECT pg_catalog.setval('users_id_seq', 1, false);
-
-SELECT pg_catalog.setval('wand_demo_requests_id_seq', 1, false);
 
 SELECT pg_catalog.setval('web_contact_messages_id_seq', 1, false);
 

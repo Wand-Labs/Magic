@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Meta;
 use App\Models\MetaAction;
+use App\Models\MetaMetaMap;
 use App\Models\MetaParam;
 use App\Models\User;
 use App\Models\WfmStatus;
@@ -17,7 +18,6 @@ use App\Support\DbDialect;
 use App\Support\Documents;
 use App\Support\FilterLookups;
 use App\Support\Formula;
-use App\Support\GeneralLedger;
 use App\Support\GridReuse;
 use App\Support\MetaSettings;
 use App\Support\NamedSql;
@@ -41,6 +41,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use stdClass;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -63,10 +64,11 @@ class MetaDataController extends Controller
     private ?int $copyOf = null;
 
     /** Field types a default value never fills: their values are files, lines or drawn. */
-    private const NO_DEFAULT_TYPES = ['detail', 'subgrid', 'signature', 'document', 'singlefile', 'multifile', 'gl'];
+    private const NO_DEFAULT_TYPES = ['detail', 'subgrid', 'signature', 'document', 'singlefile', 'multifile'];
 
     public const BLOCKED_TABLES = [
         'users', 'password_reset_tokens', 'sessions', 'personal_access_tokens',
+        'social_accounts', 'customers', 'customer_users', 'customer_invites', 'customer_domains', 'api_webhooks',
         'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'migrations',
         'metas', 'meta_params', 'meta_types', 'meta_actions',
         'roles', 'user_roles', 'meta_permissions', 'wfm_status_permissions', 'user_notifications',
@@ -77,6 +79,9 @@ class MetaDataController extends Controller
 
     /** Meta types that read records. A report prints one record, with its details' lines. */
     private const DATA_TYPES = ['datagrid', 'form', 'calendar', 'gantt', 'statement', 'report', 'map'];
+
+    /** Of those, the ones that list many records. */
+    private const LIST_TYPES = ['datagrid', 'calendar', 'gantt', 'statement', 'map'];
 
     /** A statement shows every row up to this many; past it, it says to narrow the filters. */
     public const STATEMENT_ROWS = 5000;
@@ -116,7 +121,8 @@ class MetaDataController extends Controller
         $tree = $parent !== null && $request->has('parent') ? clone $query : null;
         if ($tree) {
             $under = (string) $request->query('parent', '');
-            $under === '' ? $query->where(fn ($q) => $q->whereNull($parent)->orWhere($parent, '')) : $query->where($parent, $under);
+            // CONCAT: a number column can't be compared with '' on PostgreSQL.
+            $under === '' ? $query->where(fn ($q) => $q->whereNull($parent)->orWhereRaw('CONCAT('.DbDialect::quote($parent).", '') = ''")) : $query->where($parent, $under);
         }
         // A grid's footer: its columns' json_config.aggregate over every matching row, not just this page.
         $footer = $this->totals($tree ?? $query, $source);
@@ -125,6 +131,7 @@ class MetaDataController extends Controller
         $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
         if (is_string($sort) && in_array($sort, $source['columns'], true)) {
             $query->orderBy($sort, $dir);
+            $this->orderByKey($query, $source);
         } else {
             $this->defaultOrder($query, $meta, $source);
         }
@@ -134,6 +141,7 @@ class MetaDataController extends Controller
         if ($tree) {
             $page['data'] = $this->withChildCounts($page['data'], $tree, $parent, $source['key']);
         }
+        $page['data'] = $this->withLookupValues(collect($page['data']), $source, $meta->type->code === 'datagrid')->all();
 
         return response()->json($page + ['footer' => $footer]);
     }
@@ -169,6 +177,79 @@ class MetaDataController extends Controller
         $params = Contents::params($meta, true)->merge($origin === $meta ? [] : Contents::params($origin, true))->unique('field_path')->values();
 
         return Contents::attach($origin->table_name, $params, $rows, $key);
+    }
+
+    /**
+     * Rows with the columns that show a value of another field's looked-up record (see
+     * MetaParam::lookupValue). $names adds _labels to each: its shown lookups' names, by field, so
+     * the grid needn't ask for them. A lookup that can't be read here has none: the page asks itself.
+     */
+    private function withLookupValues(Collection $rows, array $source, bool $names = false): Collection
+    {
+        $values = $source['lookup_values'];
+        $named = $names ? $source['params']->concat($values)->filter(fn (MetaParam $p) => $p->is_show && $p->is_select && $p->ref_meta_id) : collect();
+        if ($values->isEmpty() && $named->isEmpty()) {
+            return $rows;
+        }
+        // Everything shown of the same lookup shares one read of its records.
+        $labels = $named->mapWithKeys(fn (MetaParam $p) => [$p->field_path => $p->displayField()]);
+        $columns = $values->groupBy(fn (MetaParam $p) => $p->lookupValue()[0])->map(fn (Collection $of) => $of->map(fn (MetaParam $p) => $p->lookupValue()[1])->all());
+        $records = [];
+        foreach ($source['params'] as $param) {
+            $field = $param->field_path;
+            $wanted = [...($columns[$field] ?? []), ...(isset($labels[$field]) ? [$labels[$field]] : [])];
+            if ($wanted) {
+                $records[$field] = $this->lookupRecords($param, $rows, $wanted);
+            }
+        }
+
+        $rows = $rows->map(function (array|object $row) use ($values, $records) {
+            $row = (array) $row;
+            foreach ($values as $param) {
+                [$from, $show] = $param->lookupValue();
+                $row[$param->field_path] = $records[$from][$row[$from] ?? '']->{$show} ?? null;
+            }
+
+            return (object) $row;
+        });
+        // A shown value can be a lookup itself (a supplier's type): its names need the values above.
+        foreach ($values->whereIn('field_path', $labels->keys()) as $param) {
+            $records[$param->field_path] = $this->lookupRecords($param, $rows, [$labels[$param->field_path]]);
+        }
+        $labels = $labels->filter(fn (string $show, string $field) => property_exists(head($records[$field]) ?: new stdClass, $show));
+        if ($labels->isNotEmpty()) {
+            $rows->each(function (object $row) use ($labels, $records) {
+                $row->_labels = $labels->map(fn (string $show, string $field) => $records[$field][$row->{$field} ?? '']->{$show} ?? null);
+            });
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The records a lookup param points at in these rows, by the value it stores, with those of
+     * the columns its table has. Empty when the table can't be read.
+     *
+     * @param  list<string>  $columns
+     * @return array<int|string, object>
+     */
+    private function lookupRecords(MetaParam $param, Collection $rows, array $columns): array
+    {
+        if (! $param->is_select || ! $param->ref_meta_id || ! ($table = ParamRules::lookupTable($param))) {
+            return [];
+        }
+        $value = $param->valueField();
+        $existing = Schema::getColumnListing($table);
+        if (! in_array($value, $existing, true)) {
+            return [];
+        }
+        $select = array_values(array_unique([$value, ...array_intersect($columns, $existing)]));
+        $records = [];
+        foreach ($rows->pluck($param->field_path)->filter(fn ($v) => $v !== null)->unique()->chunk(1000) as $values) {
+            $records += DB::table($table)->whereIn($value, $values->values()->all())->get($select)->keyBy($value)->all();
+        }
+
+        return $records;
     }
 
     /** A facet lists up to this many values, the most common first. */
@@ -278,9 +359,17 @@ class MetaDataController extends Controller
         foreach ($sorts as [$column, $dir]) {
             $query->orderBy($column, $dir);
         }
-        if (! $sorts && (! $source['query'] || $source['params']->contains('field_path', $source['key']))) {
-            // A query's rows keep their own order unless the key is one of its columns.
-            $query->orderByDesc($source['key']);
+        $this->orderByKey($query, $source, $sorts ? 'asc' : 'desc');
+    }
+
+    /**
+     * The key ends every order: rows that tie would else change places between pages, so some show
+     * twice and others never. A query's rows keep their own order unless the key is one of its columns.
+     */
+    private function orderByKey(Builder $query, array $source, string $dir = 'asc'): void
+    {
+        if (! $source['query'] || $source['params']->contains('field_path', $source['key'])) {
+            $query->orderBy($source['key'], $dir);
         }
     }
 
@@ -295,9 +384,7 @@ class MetaDataController extends Controller
                 $query->orderBy($s['field'], ($s['dir'] ?? 'asc') === 'desc' ? 'desc' : 'asc');
             }
         }
-        if (! $source['query'] || $source['params']->contains('field_path', $source['key'])) {
-            $query->orderBy($source['key']);
-        }
+        $this->orderByKey($query, $source);
     }
 
     /**
@@ -346,6 +433,7 @@ class MetaDataController extends Controller
             $sort = $request->query('sort');
             if (is_string($sort) && in_array($sort, $source['columns'], true)) {
                 $query->orderBy($sort, $request->query('dir') === 'desc' ? 'desc' : 'asc');
+                $this->orderByKey($query, $source);
             } else {
                 $this->defaultOrder($query, $meta, $source);
             }
@@ -354,8 +442,13 @@ class MetaDataController extends Controller
         $rows = $this->read(fn () => $query->limit(self::EXPORT_ROWS + 1)->get());
         abort_if($rows->count() > self::EXPORT_ROWS, 422, 'More than '.number_format(self::EXPORT_ROWS).' records match. Narrow the filters and export again.');
 
+        $rows = $this->withLookupValues($rows, $source);
+
         $columns = $source['params']
-            ->filter(fn (MetaParam $p) => $p->is_show && ! $p->is_primary && ! in_array($p->data_type, ['detail', 'subgrid', 'signature'], true) && in_array($p->field_path, $source['columns'], true))
+            ->filter(fn (MetaParam $p) => in_array($p->field_path, $source['columns'], true))
+            ->concat($source['lookup_values'])
+            ->filter(fn (MetaParam $p) => $p->is_show && ! $p->is_primary && ! in_array($p->data_type, ['detail', 'subgrid', 'signature'], true))
+            ->sortBy('order_number')
             ->values();
 
         // A workflow's statuses read as their names; a grid that doesn't list status_id gets it last.
@@ -614,25 +707,70 @@ class MetaDataController extends Controller
 
     /**
      * A query kept to the signed-in user (:user_id or a session value) also decides which single
-     * records they reach, so a row can't be read, changed or deleted by guessing its id.
+     * records they reach, so a row can't be read, changed or deleted by guessing its id. A form
+     * or report takes the rule from its records' lists (isInAList), but not a form a process flow
+     * runs, nor the document a save prints: that save may have moved the record out of them.
      */
     public function requireOwnRecord(Request $request, Meta $meta, int $id): void
     {
-        $user = $request->user();
+        abort_unless($this->isOwnRecord($request->user(), $meta, $id, $this->filters($request, 'scope')), 404, 'Record not found.');
+        if (in_array($meta->type->code, ['form', 'report'], true) && ! Access::isFlowStep($meta->id) && ! $request->attributes->get('just_saved')) {
+            abort_unless($this->isInAList($request->user(), $meta, $id), 404, 'Record not found.');
+        }
+    }
+
+    /** Whether the meta's query lets this user reach the record; true when it isn't kept to the user (see requireOwnRecord). */
+    public function isOwnRecord(?User $user, Meta $meta, int $id, array $scope = []): bool
+    {
         if ($user?->isAdmin()) {
-            return;
+            return true;
         }
         $source = $this->source($meta);
         if (! $source['query']) {
-            return;
+            return true;
         }
         $builtins = NamedSql::builtins($user);
-        [$sql, $bindings, $tokens] = NamedSql::bind($source['query'], $builtins + $this->filters($request, 'scope'));
+        [$sql, $bindings, $tokens] = NamedSql::bind($source['query'], $builtins + $scope);
         if (! array_intersect($tokens, array_diff(array_keys($builtins), ['today']))) {
-            return;
+            return true;
         }
 
-        abort_unless($this->read(fn () => DB::query()->fromRaw("({$sql}) as q", $bindings)->where($source['key'], $id)->exists()), 404, 'Record not found.');
+        return $this->read(fn () => DB::query()->fromRaw("({$sql}) as q", $bindings)->where($source['key'], $id)->exists());
+    }
+
+    /**
+     * Whether a record of a form, report or workflow is in a list this user may open. These have
+     * no "own records" rule themselves: the lists of the same records do, so when all of the user's
+     * are kept to them, the records, files and moves are too. True when the user has no list of them at all.
+     */
+    public function isInAList(?User $user, Meta $meta, int $id): bool
+    {
+        if ($user?->isAdmin()) {
+            return true;
+        }
+        // A list built on a query alone has no table of its own: its workflow, the form its buttons
+        // open or what its rows' drilldown opens (the same id) says whose records it shows.
+        $same = Meta::where('table_name', $meta->table_name)->select('id');
+        $lists = Meta::with('type')
+            ->whereHas('type', fn ($q) => $q->whereIn('code', self::LIST_TYPES))
+            ->where(fn ($q) => $q->where('table_name', $meta->table_name)->orWhereIn('ref_meta_id', $same)
+                ->orWhereIn('id', MetaAction::whereIn('form_meta_id', $same)->whereIn('action', ['edit', 'delete'])->select('grid_meta_id'))
+                ->orWhereIn('id', MetaMetaMap::where('type', 'drilldown')->whereIn('trg_meta_id', $same)->where('src_path', 'id')->where('trg_path', 'id')->select('src_meta_id')))
+            ->get();
+        // Grids that reuse one of these show the same records (GridReuse).
+        for ($found = $lists; $found->isNotEmpty(); $lists = $lists->concat($found)) {
+            $found = Meta::with('type')->whereIn('ref_meta_id', $found->modelKeys())->whereNotIn('id', $lists->modelKeys())
+                ->whereHas('type', fn ($q) => $q->where('code', 'datagrid'))->get();
+        }
+        $lists = $lists->filter(fn (Meta $list) => Access::canReadRecords($user, $list));
+
+        return $lists->isEmpty() || $lists->contains(function (Meta $list) use ($user, $id) {
+            try {
+                return $this->isOwnRecord($user, $list, $id);
+            } catch (HttpExceptionInterface) {
+                return false; // A list that can't run shows nothing.
+            }
+        });
     }
 
     /** GET /metas/{meta}/data/{id} */
@@ -646,17 +784,19 @@ class MetaDataController extends Controller
 
         abort_if(! $row, 404, 'Record not found.');
 
-        return response()->json($this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0]);
+        return response()->json($this->withFiles($meta, [$this->withDetails($row, $this->details($meta), $id)], $source['key'])[0]);
     }
 
     /**
      * One record with its lines, as this user may see it through this meta (GET
-     * /metas/{meta}/data/{id}), as plain arrays. Documents print from it.
+     * /metas/{meta}/data/{id}), as plain arrays. Documents print from it. $justSaved: this
+     * request has just saved the record, so it needn't be in one of the user's lists.
      */
-    public static function recordAs(?User $user, Meta $meta, string|int $id): array
+    public static function recordAs(?User $user, Meta $meta, string|int $id, bool $justSaved = false): array
     {
         $request = Request::create("/api/metas/{$meta->id}/data/{$id}", 'GET', server: ['HTTP_ACCEPT' => 'application/json']);
         $request->setUserResolver(fn () => $user);
+        $request->attributes->set('just_saved', $justSaved);
 
         return app(self::class)->show($request, $meta, (string) $id)->getData(true);
     }
@@ -697,11 +837,10 @@ class MetaDataController extends Controller
         [$data, $lines] = $this->validated($request, $source, $details, null, ! $merges);
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), null, $this->copyOf);
-        $journal = GeneralLedger::validated($meta, $request->all());
         $data += $this->timestamps($source['table'], true);
 
         // The forms of its process flow save in the same transaction: one refusing undoes all.
-        [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $journal, $meta, $request, $typedId) {
+        [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $meta, $request, $typedId) {
             $data = Autonumber::fill($source['table'], $source['params'], $data);
             if ($typedId !== null) {
                 DB::table($source['table'])->insert([$source['key'] => $typedId] + $data);
@@ -711,7 +850,6 @@ class MetaDataController extends Controller
             }
             $this->saveLines($source, $details, $lines, $id, $request->user());
             Contents::sync($meta, $source['table'], (int) $id, $files);
-            GeneralLedger::sync($meta, $source['table'], (int) $id, $journal);
             if (RecordLog::enabled($meta)) {
                 RecordLog::write($meta, $source['table'], (int) $id, 'created', null, $this->tree($source, $all, (int) $id), $all, $request->user());
             }
@@ -724,7 +862,7 @@ class MetaDataController extends Controller
         });
         Documents::keepFor($meta, $source['table'], (int) $id, $request->user());
 
-        $row = $this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), (int) $id)], $source['key'])[0];
+        $row = $this->withFiles($meta, [$this->withDetails($this->find($source, $id), $all, $id)], $source['key'])[0];
         if ($ran) {
             $row->_processes = $ran;
         }
@@ -829,16 +967,14 @@ class MetaDataController extends Controller
         [$data, $lines] = $this->validated($request, $source, $details, $id, ! $merges);
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines, $before, $id);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), $id, $this->copyOf);
-        $journal = GeneralLedger::validated($meta, $request->all());
         $data += $this->timestamps($source['table'], false);
 
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $all, $id) : null;
-        RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $journal, $id, $meta, $logged, $request, $before) {
+        RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $id, $meta, $logged, $request, $before) {
             $data = Autonumber::fillMissing($source['table'], $source['params'], $data, $before);
             DB::table($source['table'])->where($source['key'], $id)->update($data);
             $this->saveLines($source, $details, $lines, $id, $request->user());
             Contents::sync($meta, $source['table'], $id, $files);
-            GeneralLedger::sync($meta, $source['table'], $id, $journal);
             if ($logged !== null) {
                 RecordLog::write($meta, $source['table'], $id, 'updated', $logged, $this->tree($source, $all, $id), $all, $request->user());
             }
@@ -846,10 +982,10 @@ class MetaDataController extends Controller
         Notifier::recordChanged($source['table'], 'updated', $id, $request->user(), $before);
         Documents::keepFor($meta, $source['table'], $id, $request->user());
 
-        return response()->json($this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), $id)], $source['key'])[0]);
+        return response()->json($this->withFiles($meta, [$this->withDetails($this->find($source, $id), $all, $id)], $source['key'])[0]);
     }
 
-    /** DELETE /metas/{meta}/data/{id}. Its detail lines go with it, and its journal entry when the form has a gl field. */
+    /** DELETE /metas/{meta}/data/{id}. Its detail lines go with it. */
     public function destroy(Request $request, Meta $meta, string $id): JsonResponse
     {
         Access::require($request->user(), $meta, 'delete');
@@ -868,7 +1004,6 @@ class MetaDataController extends Controller
             $deleted = DB::table($source['table'])->where($source['key'], $id)->delete();
             if ($deleted) {
                 Contents::forget($source['table'], $id);
-                GeneralLedger::forget($meta, $source['table'], $id);
             }
             if ($deleted && $logged !== null) {
                 RecordLog::write($meta, $source['table'], $id, 'deleted', $logged, null, $details, $request->user());
@@ -1274,7 +1409,10 @@ class MetaDataController extends Controller
      * A datagrid that reuses another (GridReuse) reads its origin's table, query and
      * workflow, with the params merged along the way.
      *
-     * @return array{query: ?string, table: ?string, columns: string[], key: string, params: Collection}
+     * A grid's columns that show another field's looked-up record are not its own: they come
+     * apart, in lookup_values, so nothing sorts, filters or writes by them.
+     *
+     * @return array{query: ?string, table: ?string, columns: string[], key: string, params: Collection, lookup_values: Collection}
      */
     private function source(Meta $meta, bool $forWrite = false): array
     {
@@ -1282,6 +1420,7 @@ class MetaDataController extends Controller
         abort_unless(in_array($meta->type?->code, self::DATA_TYPES, true), 422, 'Only datagrid, form, calendar, gantt, statement and report metas have data.');
         $origin = GridReuse::origin($meta);
         $own = $origin === $meta ? MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get() : GridReuse::params($meta);
+        [$lookupValues, $own] = $own->partition(fn (MetaParam $p) => $meta->type->code === 'datagrid' && $p->lookupValue() !== null);
         $sql = trim((string) $origin->query_string);
         // A meta with neither table nor query reads the query meta its ref_meta_id names (QueryDesign).
         if ($sql === '' && trim((string) $origin->table_name) === '') {
@@ -1290,11 +1429,11 @@ class MetaDataController extends Controller
         if ($sql !== '' && ! $forWrite) {
             // Only plain names can be columns: they end up in WHERE and ORDER BY of the outer query.
             $params = $own
-                ->filter(fn (MetaParam $p) => ! in_array($p->data_type, ['detail', 'subgrid', 'singlefile', 'multifile', 'document', 'gl'], true) && preg_match('/^[A-Za-z_]\w*$/', $p->field_path))
+                ->filter(fn (MetaParam $p) => ! in_array($p->data_type, ['detail', 'subgrid', 'singlefile', 'multifile', 'document'], true) && preg_match('/^[A-Za-z_]\w*$/', $p->field_path))
                 ->values();
             $key = $params->firstWhere('is_primary', true)?->field_path ?? 'id';
 
-            return ['query' => $sql, 'table' => null, 'columns' => $params->pluck('field_path')->push($key)->unique()->values()->all(), 'key' => $key, 'params' => $params];
+            return ['query' => $sql, 'table' => null, 'columns' => $params->pluck('field_path')->push($key)->unique()->values()->all(), 'key' => $key, 'params' => $params, 'lookup_values' => $lookupValues];
         }
 
         $table = trim((string) $origin->table_name);
@@ -1320,7 +1459,7 @@ class MetaDataController extends Controller
             $columns[] = 'status_id';
         }
 
-        return ['query' => null, 'table' => $table, 'columns' => $columns, 'key' => $key, 'params' => $params];
+        return ['query' => null, 'table' => $table, 'columns' => $columns, 'key' => $key, 'params' => $params, 'lookup_values' => $lookupValues];
     }
 
     /**

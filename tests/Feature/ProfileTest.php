@@ -18,11 +18,11 @@ class ProfileTest extends TestCase
 
     public function test_user_updates_name_and_email(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['password' => Hash::make('my-password')]);
         User::factory()->create(['email' => 'taken@example.com']);
         $auth = $this->signIn($user);
 
-        $this->putJson('/api/user', ['name' => 'New Name', 'email' => 'new@example.com'], $auth)
+        $this->putJson('/api/user', ['name' => 'New Name', 'email' => 'new@example.com', 'current_password' => 'my-password'], $auth)
             ->assertOk()
             ->assertJsonPath('name', 'New Name')
             ->assertJsonPath('email', 'new@example.com');
@@ -30,6 +30,18 @@ class ProfileTest extends TestCase
         $this->putJson('/api/user', ['name' => 'X', 'email' => 'taken@example.com'], $auth)
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['email']);
+    }
+
+    public function test_a_new_email_needs_the_current_password_but_a_new_name_does_not(): void
+    {
+        $user = User::factory()->create(['email' => 'mine@example.com', 'password' => Hash::make('my-password')]);
+        $auth = $this->signIn($user);
+
+        $this->putJson('/api/user', ['name' => 'Me', 'email' => 'thief@example.com'], $auth)->assertJsonValidationErrors(['current_password']);
+        $this->putJson('/api/user', ['name' => 'Me', 'email' => 'thief@example.com', 'current_password' => 'wrong'], $auth)->assertJsonValidationErrors(['current_password']);
+        $this->assertSame('mine@example.com', $user->fresh()->email);
+
+        $this->putJson('/api/user', ['name' => 'Me', 'email' => 'mine@example.com'], $auth)->assertOk()->assertJsonPath('name', 'Me');
     }
 
     public function test_preferences_merge_and_only_known_keys_are_kept(): void

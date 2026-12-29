@@ -116,6 +116,18 @@ class QueryDesignTest extends TestCase
         $this->assertSame($this->expected($from), $this->rows($some));
     }
 
+    public function test_running_a_query_cannot_be_told_who_the_user_is(): void
+    {
+        $this->query->update(['query_string' => 'SELECT :user_id AS who', 'is_open' => true]);
+        $me = User::factory()->create();
+        $other = User::factory()->create();
+        Sanctum::actingAs($me);
+
+        $rows = $this->getJson("/api/metas/{$this->query->id}/query-design/rows?params[user_id]={$other->id}")->assertOk()->json('rows');
+
+        $this->assertEquals([['who' => $me->id]], $rows);
+    }
+
     public function test_preview_runs_an_unsaved_design_and_changes_nothing(): void
     {
         $design = $this->design(['distinct' => true, 'limit' => 2]);
@@ -222,5 +234,25 @@ class QueryDesignTest extends TestCase
         $from = DB::table('proc_purchase_orders')->orderBy('order_date')->skip(2)->value('order_date');
         $data = $this->getJson("/api/metas/{$grid['id']}/data?per_page=100&filter[from_date]={$from}")->assertOk()->json('data');
         $this->assertSame($this->expected($from), $this->rows($data));
+    }
+
+    public function test_a_text_search_by_a_parameter_runs_filled_or_empty(): void
+    {
+        $name = DB::table('proc_suppliers')->orderBy('id')->value('name');
+        foreach (['contains' => mb_substr($name, 1, 4), 'starts' => mb_substr($name, 0, 4), 'ends' => mb_substr($name, -4)] as $op => $part) {
+            $design = [
+                'tables' => [['key' => 's', 'name' => 'proc_suppliers']],
+                'columns' => [['expr' => ['table' => 's', 'column' => 'name'], 'alias' => 'name', 'show' => true]],
+                'where' => ['logic' => 'and', 'items' => [
+                    ['type' => 'condition', 'left' => ['table' => 's', 'column' => 'name'], 'op' => $op, 'value_type' => 'param', 'value' => 'q'],
+                ]],
+            ];
+            $this->putJson("/api/metas/{$this->query->id}/query-design", ['design' => $design])->assertOk();
+            $grid = $this->postJson("/api/metas/{$this->query->id}/query-design/grid")->assertCreated()->json('id');
+
+            $this->getJson("/api/metas/{$grid}/data?per_page=100")->assertOk()->assertJsonCount(DB::table('proc_suppliers')->count(), 'data');
+            $found = $this->getJson("/api/metas/{$grid}/data?per_page=100&filter[q]=".urlencode($part))->assertOk()->json('data');
+            $this->assertContains($name, array_column($found, 'name'));
+        }
     }
 }

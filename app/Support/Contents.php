@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Models\Content;
 use App\Models\Meta;
 use App\Models\MetaParam;
@@ -9,6 +10,7 @@ use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -345,8 +347,8 @@ class Contents
     {
         return self::prune(Content::where('created_at', '<', now()->subDay())
             ->whereNotExists(fn ($q) => $q->from('content_map')->whereColumn('content_map.content_id', 'contents.id'))
-            // Powers of attorney are held by their market request, not by a form's record.
-            ->whereNotExists(fn ($q) => $q->from('representation_requests')->whereColumn('representation_requests.content_id', 'contents.id'))
+            // Older databases still hold powers of attorney by their market request, not by a form's record.
+            ->when(Schema::hasTable('representation_requests'), fn ($query) => $query->whereNotExists(fn ($q) => $q->from('representation_requests')->whereColumn('representation_requests.content_id', 'contents.id')))
             // Market files (tender documents, datasheets, prequalification papers) are saved with
             // the row that holds them, under market/, never through content_map.
             ->where('physical_path', 'not like', 'market/%')
@@ -355,7 +357,8 @@ class Contents
 
     /**
      * Whether this user may download the file: anyone when it is public, its uploader while
-     * it is not on a record yet, else whoever may open a form it was saved through.
+     * it is not on a record yet, else whoever may open a form it was saved through and, where
+     * their lists show only their own records, has that record in one.
      */
     public static function canRead(Content $content, ?User $user): bool
     {
@@ -365,13 +368,18 @@ class Contents
         if (! $user) {
             return false;
         }
-        $metas = DB::table('content_map')->where('content_id', $content->id)->distinct()->pluck('workflow_meta_id');
-        if ($metas->isEmpty()) {
+        $maps = DB::table('content_map')->where('content_id', $content->id)->distinct()->get(['workflow_meta_id', 'record_id']);
+        if ($maps->isEmpty()) {
             return $content->created_by === $user->id;
         }
 
         // As its records: not through a public form, or anyone signed in could read what visitors sent.
-        return $metas->contains(fn ($id) => Access::canReadRecords($user, (int) $id));
+        $forms = Meta::findMany($maps->pluck('workflow_meta_id'))->filter(fn (Meta $form) => Access::canReadRecords($user, $form))->keyBy('id');
+        $records = app(MetaDataController::class);
+
+        return $maps->contains(fn ($map) => ($form = $forms->get($map->workflow_meta_id)) !== null
+            && $records->isOwnRecord($user, $form, (int) $map->record_id)
+            && $records->isInAList($user, $form, (int) $map->record_id));
     }
 
     public static function size(int $bytes): string

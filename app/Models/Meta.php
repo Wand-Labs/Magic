@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A screen or setting of the builder. Links to other metas inside json_config live in
@@ -54,6 +55,19 @@ class Meta extends Model
         'is_open' => 'boolean',
         'json_config' => MetaConfig::class,
     ];
+
+    /**
+     * A workflow's statuses go with it. Notifications let go of them first: PostgreSQL refuses the
+     * delete when a notification watching one was saved in the same transaction.
+     */
+    protected static function booted(): void
+    {
+        static::deleting(function (Meta $meta): void {
+            DB::table('meta_notification_map')
+                ->whereIn('status_id', DB::table('wfm_status')->where('workflow_meta_id', $meta->id)->select('id'))
+                ->update(['status_id' => null]);
+        });
+    }
 
     public function type(): BelongsTo
     {

@@ -23,7 +23,7 @@ class MetaDerive
     private const FROM_DATA = ['datagrid', 'form', 'calendar', 'gantt', 'map', 'chart', 'statement', 'report', 'excel_import', 'matrix', 'query'];
 
     /** Params that aren't plain columns: details, sub-grids, a query's own design rows and the like. */
-    private const NOT_COLUMNS = ['detail', 'subgrid', 'signature', 'singlefile', 'multifile', 'document', 'gl', 'table', 'union', 'where', 'having', 'group', 'condition', 'widget', 'chart'];
+    private const NOT_COLUMNS = ['detail', 'subgrid', 'signature', 'singlefile', 'multifile', 'document', 'table', 'union', 'where', 'having', 'group', 'condition', 'widget', 'chart'];
 
     /**
      * The types this meta can be made into.
@@ -126,7 +126,15 @@ class MetaDerive
     {
         $order = 0;
         foreach (self::columns($source) as $p) {
+            // Only a grid can show another field's looked-up record.
+            if ($p->lookupValue()) {
+                continue;
+            }
             $keep = $p->only(['field_path', 'param_name', 'column_path', 'label_name', 'data_type', 'data_mask', 'render_type', 'ref_meta_id', 'display_field', 'value_field', 'is_primary', 'is_label', 'is_required', 'is_unique', 'is_select', 'default_value', 'min_value', 'max_value', 'json_config']);
+            // A grid column's default is what its filter starts at, a form field's what a new record gets: neither is the other's.
+            if ($type === 'datagrid' || $source->type?->code === 'datagrid') {
+                $keep['default_value'] = null;
+            }
             $show = match ($type) {
                 'form', 'datagrid', 'excel_import' => ! $p->is_primary,
                 default => (bool) $p->is_show,

@@ -8,6 +8,7 @@ use App\Models\MetaType;
 use App\Models\Schedule;
 use App\Models\User;
 use Database\Seeders\ProcurementDemoSeeder;
+use Illuminate\Console\Scheduling\Schedule as ConsoleSchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
@@ -105,6 +106,23 @@ class ScheduledFormsTest extends TestCase
         $this->travelTo(now()->addDay()->startOfDay());
         $this->artisan('forms:run-scheduled')->assertSuccessful();
         $this->assertSame($before + DB::table('proc_items')->count(), DB::table('proc_purchase_requests')->count());
+    }
+
+    public function test_a_lock_left_by_a_restart_ends_after_an_hour(): void
+    {
+        $events = collect(app(ConsoleSchedule::class)->events())->filter(fn ($e) => $e->withoutOverlapping);
+        $this->assertCount(2, $events);
+
+        foreach ($events as $event) {
+            // The live store: the tests' in-memory one ignores a lock's end.
+            $event->mutex->useStore('database');
+            $event->mutex->create($event);
+            $this->assertFalse($event->filtersPass($this->app));
+        }
+        $this->travel(61)->minutes();
+        foreach ($events as $event) {
+            $this->assertTrue($event->filtersPass($this->app));
+        }
     }
 
     public function test_only_admins_manage_schedules(): void

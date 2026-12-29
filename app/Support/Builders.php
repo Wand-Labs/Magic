@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Models\Meta;
 use App\Models\MetaType;
 use App\Models\User;
@@ -73,7 +74,7 @@ class Builders
             self::refuse('table_name', __('A table name has only letters, digits and underscores.'));
         }
         $name = strtolower($table);
-        $system = in_array($name, config('builders.system_tables'), true)
+        $system = in_array($name, [...MetaDataController::BLOCKED_TABLES, ...config('builders.system_tables')], true)
             || collect(config('builders.system_prefixes'))->contains(fn (string $prefix) => str_starts_with($name, $prefix));
         if ($system) {
             self::refuse('table_name', __('The table ":table" is for the system; builders cannot use it.', ['table' => $table]));

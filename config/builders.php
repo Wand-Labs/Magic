@@ -16,16 +16,13 @@ return [
     ],
 
     /*
-     * Tables a builder's metas may not read or write: sign-in, roles and permissions, the
-     * metas themselves, files, chats, logs, framework tables and the tender market. A name
-     * matches a prefix when it starts with it.
+     * Tables a builder's metas may not read or write, on top of those no meta may use
+     * (MetaDataController::BLOCKED_TABLES): files, chats, logs, settings and the tender market.
+     * A name matches a prefix when it starts with it.
      */
     'system_tables' => [
-        'users', 'user_roles', 'user_notifications', 'roles', 'role_log', 'social_accounts',
-        'personal_access_tokens', 'password_reset_tokens', 'sessions', 'session_values',
-        'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'migrations',
-        'autonumbers', 'record_log', 'translations', 'languages', 'tags', 'widgets',
-        'contents', 'content_map', 'chats', 'chat_members', 'chat_messages', 'schedules',
+        'role_log', 'session_values', 'record_log', 'translations', 'languages', 'tags',
+        'contents', 'content_map', 'chats', 'chat_members', 'chat_messages',
         'patches', 'patch_installs', 'patch_metas', 'site_domains', 'site_releases', 'site_visits',
         'companies', 'company_invites', 'company_members', 'contracts', 'contract_disputes',
         'contract_events', 'contract_items', 'contract_signatures', 'contract_steps', 'payments',

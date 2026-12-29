@@ -155,7 +155,7 @@ class MetaController extends Controller
         Access::requireDesign($request->user(), $meta);
         // Kept as a version, so the meta can be restored.
         MetaVersions::saveIfChanged($meta->id, $request->user(), 'Before deleting');
-        $meta->delete();
+        DB::transaction(fn () => $meta->delete());
 
         return response()->json(null, 204);
     }

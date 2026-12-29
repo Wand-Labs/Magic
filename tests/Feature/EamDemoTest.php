@@ -185,4 +185,13 @@ class EamDemoTest extends TestCase
         $this->getJson('/api/metas/'.$this->metaId('eam_chart_work_by_status').'/chart')->assertOk();
         $this->getJson('/api/metas/'.$this->metaId('eam_chart_cost_by_asset').'/chart')->assertOk();
     }
+
+    public function test_advancing_a_pm_plan_moves_it_one_interval_past_today(): void
+    {
+        $plan = DB::table('eam_pm_plans')->where('next_due', '<', now()->toDateString())->first();
+
+        $this->postJson('/api/metas/'.$this->metaId('eam_advance_pm').'/run', ['params' => ['pm_plan_id' => $plan->id]])->assertOk();
+
+        $this->assertSame(now()->addDays($plan->interval_days)->toDateString(), DB::table('eam_pm_plans')->where('id', $plan->id)->value('next_due'));
+    }
 }

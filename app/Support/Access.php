@@ -50,6 +50,12 @@ class Access
         }
     }
 
+    /** Whether a process flow is running this meta as one of its steps. */
+    public static function isFlowStep(int $metaId): bool
+    {
+        return in_array($metaId, self::$flowSteps, true);
+    }
+
     /** Stops with 403 unless the user is an admin. */
     public static function requireAdmin(?User $user): void
     {
@@ -91,7 +97,7 @@ class Access
         if ($user?->isAdmin() || self::owns($user, $meta)) {
             return true;
         }
-        if ($ability !== 'delete' && in_array($meta instanceof Meta ? $meta->id : $meta, self::$flowSteps, true)) {
+        if ($ability !== 'delete' && self::isFlowStep($meta instanceof Meta ? $meta->id : $meta)) {
             return true;
         }
         if (in_array($ability, self::PUBLIC_ABILITIES, true) && self::isPublic($meta)) {

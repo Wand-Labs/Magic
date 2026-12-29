@@ -279,18 +279,19 @@ class EamFinanceSeeder extends Seeder
         ]);
     }
 
-    /** One month's straight-line amount per asset ("p" is the first day of :period), MySQL. */
+    /** One month's straight-line amount per asset ("p" is the first day of :period, "m" the whole months since capitalized), PostgreSQL. */
     private const DEPRECIATION_SELECT = <<<'SQL'
         SELECT a.id AS asset_id, a.asset_tag, a.name, a.carrying_amount, a.salvage_value,
-               GREATEST(COALESCE(a.useful_life_years, c.useful_life_years, 5) * 12 - TIMESTAMPDIFF(MONTH, a.capitalized_on, p.first_day), 1) AS months_left,
+               GREATEST(COALESCE(a.useful_life_years, c.useful_life_years, 5) * 12 - m.months, 1) AS months_left,
                ROUND((a.carrying_amount - a.salvage_value)
-                     / GREATEST(COALESCE(a.useful_life_years, c.useful_life_years, 5) * 12 - TIMESTAMPDIFF(MONTH, a.capitalized_on, p.first_day), 1), 2) AS amount,
-               LAST_DAY(p.first_day) AS txn_date
+                     / GREATEST(COALESCE(a.useful_life_years, c.useful_life_years, 5) * 12 - m.months, 1), 2) AS amount,
+               CAST(p.first_day + INTERVAL '1 month' - INTERVAL '1 day' AS date) AS txn_date
         FROM eam_assets a
         LEFT JOIN eam_categories c ON c.id = a.category_id
-        CROSS JOIN (SELECT CAST(CONCAT(:period, '-01') AS DATE) AS first_day) p
+        CROSS JOIN (SELECT CAST(CAST(:period AS text) || '-01' AS date) AS first_day) p
+        CROSS JOIN LATERAL (SELECT CAST(EXTRACT(YEAR FROM AGE(p.first_day, a.capitalized_on)) * 12 + EXTRACT(MONTH FROM AGE(p.first_day, a.capitalized_on)) AS integer) AS months) m
         WHERE a.status <> 'disposed' AND a.capitalized_on IS NOT NULL
-          AND a.capitalized_on <= LAST_DAY(p.first_day)
+          AND a.capitalized_on <= CAST(p.first_day + INTERVAL '1 month' - INTERVAL '1 day' AS date)
           AND a.carrying_amount > a.salvage_value
           AND NOT EXISTS (SELECT 1 FROM eam_asset_transactions x
                           WHERE x.asset_id = a.id AND x.txn_type = 'depreciation' AND x.period = :period AND x.status <> 'cancelled')
@@ -349,8 +350,8 @@ class EamFinanceSeeder extends Seeder
 
         $run = $this->meta('eam_run_depreciation', 'Run depreciation', 'stage_query', 'eam_asset_transactions', 'Posts one month’s straight-line depreciation for every asset not yet depreciated that month.', null, null,
             "INSERT INTO eam_asset_transactions (txn_no, txn_type, asset_id, txn_date, period, amount, status, reason, created_at, updated_at)
-            SELECT CONCAT('DEPR-', :period, '-', LPAD(d.asset_id, 5, '0')), 'depreciation', d.asset_id, d.txn_date, :period, d.amount, 'draft',
-                   CONCAT('Depreciation for ', :period), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            SELECT CONCAT('DEPR-', CAST(:period AS text), '-', LPAD(CAST(d.asset_id AS text), 5, '0')), 'depreciation', d.asset_id, d.txn_date, :period, d.amount, 'draft',
+                   CONCAT('Depreciation for ', CAST(:period AS text)), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
             FROM (".self::DEPRECIATION_SELECT.") d
             WHERE d.amount > 0;\n".self::postingSql("{t}.txn_type = 'depreciation' AND {t}.period = :period"));
         $this->params($run, [['period', 'Month (YYYY-MM)', 'string', ['is_required' => true]]]);
@@ -369,7 +370,7 @@ class EamFinanceSeeder extends Seeder
 
         // On the 1st of each month, depreciation for the month before.
         $lastMonth = $this->meta('eam_depreciation_period', 'Last month', 'datagrid', 'eam_asset_transactions', 'One row: last month, for the monthly depreciation run.', null, null,
-            "SELECT DATE_FORMAT(DATE_SUB(:today, INTERVAL 1 MONTH), '%Y-%m') AS period");
+            "SELECT TO_CHAR(CAST(:today AS date) - INTERVAL '1 month', 'YYYY-MM') AS period");
         $this->params($lastMonth, [['period', 'Month', 'string', ['is_primary' => true]]]);
         $monthly = Schedule::firstOrCreate(['code' => 'monthly'], ['name' => 'Every month']);
         MetaSchedule::firstOrCreate(['schedule_id' => $monthly->id, 'process_id' => $run->id, 'view_id' => $lastMonth->id]);

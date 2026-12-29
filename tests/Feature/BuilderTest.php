@@ -81,7 +81,7 @@ class BuilderTest extends TestCase
     {
         Sanctum::actingAs($this->builder());
 
-        foreach (['users', 'personal_access_tokens', 'meta_params', 'market_bids', 'other_db.users', 'proc_items; drop table users'] as $table) {
+        foreach (['users', 'personal_access_tokens', 'meta_params', 'customer_users', 'customer_invites', 'market_bids', 'other_db.users', 'proc_items; drop table users'] as $table) {
             $this->postJson('/api/metas', $this->grid(['table_name' => $table]))->assertUnprocessable()->assertJsonValidationErrors('table_name');
         }
         $this->postJson('/api/metas', $this->grid(['query_string' => 'select * from users']))->assertUnprocessable()->assertJsonValidationErrors('query_string');

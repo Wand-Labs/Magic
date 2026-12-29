@@ -125,7 +125,8 @@ class QueryDesignController extends Controller
     private function run(Request $request, string $sql, array $values, int $limit): array
     {
         $values = array_map(fn ($v) => is_scalar($v) ? trim((string) $v) : null, $values);
-        [$bound, $bindings] = NamedSql::bind($sql, $values + NamedSql::builtins($request->user()));
+        // The built-ins go first: who the user is never comes from the browser.
+        [$bound, $bindings] = NamedSql::bind($sql, NamedSql::builtins($request->user()) + $values);
 
         // A query only reads, but it runs in a transaction that is always undone all the same.
         DB::beginTransaction();

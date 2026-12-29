@@ -41,117 +41,6 @@ ALTER TABLE ONLY climb_busy_hours
 ALTER TABLE ONLY climb_sessions
     ADD CONSTRAINT climb_sessions_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY cm_alerts
-    ADD CONSTRAINT cm_alerts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_alerts
-    ADD CONSTRAINT cm_alerts_ref_key_alerted_on_unique UNIQUE (ref_key, alerted_on);
-
-ALTER TABLE ONLY cm_collaterals
-    ADD CONSTRAINT cm_collaterals_collateral_no_unique UNIQUE (collateral_no);
-
-ALTER TABLE ONLY cm_collaterals
-    ADD CONSTRAINT cm_collaterals_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_completion_act_lines
-    ADD CONSTRAINT cm_completion_act_lines_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_completion_acts
-    ADD CONSTRAINT cm_completion_acts_act_no_unique UNIQUE (act_no);
-
-ALTER TABLE ONLY cm_completion_acts
-    ADD CONSTRAINT cm_completion_acts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_contract_lines
-    ADD CONSTRAINT cm_contract_lines_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_contract_parties
-    ADD CONSTRAINT cm_contract_parties_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_contract_penalties
-    ADD CONSTRAINT cm_contract_penalties_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_contract_terms
-    ADD CONSTRAINT cm_contract_terms_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_contract_types
-    ADD CONSTRAINT cm_contract_types_code_unique UNIQUE (code);
-
-ALTER TABLE ONLY cm_contract_types
-    ADD CONSTRAINT cm_contract_types_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_contracts
-    ADD CONSTRAINT cm_contracts_contract_no_unique UNIQUE (contract_no);
-
-ALTER TABLE ONLY cm_contracts
-    ADD CONSTRAINT cm_contracts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_extensions
-    ADD CONSTRAINT cm_extensions_ext_no_unique UNIQUE (ext_no);
-
-ALTER TABLE ONLY cm_extensions
-    ADD CONSTRAINT cm_extensions_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_fines
-    ADD CONSTRAINT cm_fines_fine_no_unique UNIQUE (fine_no);
-
-ALTER TABLE ONLY cm_fines
-    ADD CONSTRAINT cm_fines_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_payment_schedules
-    ADD CONSTRAINT cm_payment_schedules_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_payments
-    ADD CONSTRAINT cm_payments_payment_no_unique UNIQUE (payment_no);
-
-ALTER TABLE ONLY cm_payments
-    ADD CONSTRAINT cm_payments_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_penalty_types
-    ADD CONSTRAINT cm_penalty_types_code_unique UNIQUE (code);
-
-ALTER TABLE ONLY cm_penalty_types
-    ADD CONSTRAINT cm_penalty_types_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_performance_reviews
-    ADD CONSTRAINT cm_performance_reviews_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_progress_reports
-    ADD CONSTRAINT cm_progress_reports_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_term_templates
-    ADD CONSTRAINT cm_term_templates_code_unique UNIQUE (code);
-
-ALTER TABLE ONLY cm_term_templates
-    ADD CONSTRAINT cm_term_templates_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_terminations
-    ADD CONSTRAINT cm_terminations_contract_id_unique UNIQUE (contract_id);
-
-ALTER TABLE ONLY cm_terminations
-    ADD CONSTRAINT cm_terminations_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY cm_terminations
-    ADD CONSTRAINT cm_terminations_termination_no_unique UNIQUE (termination_no);
-
-ALTER TABLE ONLY companies
-    ADD CONSTRAINT companies_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY companies
-    ADD CONSTRAINT companies_registry_number_unique UNIQUE (registry_number);
-
-ALTER TABLE ONLY company_invites
-    ADD CONSTRAINT company_invites_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY company_invites
-    ADD CONSTRAINT company_invites_token_hash_unique UNIQUE (token_hash);
-
-ALTER TABLE ONLY company_members
-    ADD CONSTRAINT company_members_company_id_user_id_unique UNIQUE (company_id, user_id);
-
-ALTER TABLE ONLY company_members
-    ADD CONSTRAINT company_members_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY config
     ADD CONSTRAINT config_code_unique UNIQUE (code);
 
@@ -172,150 +61,6 @@ ALTER TABLE ONLY content_map
 
 ALTER TABLE ONLY contents
     ADD CONSTRAINT contents_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY contract_disputes
-    ADD CONSTRAINT contract_disputes_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY contract_events
-    ADD CONSTRAINT contract_events_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY contract_items
-    ADD CONSTRAINT contract_items_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY contract_signatures
-    ADD CONSTRAINT contract_signatures_contract_id_side_unique UNIQUE (contract_id, side);
-
-ALTER TABLE ONLY contract_signatures
-    ADD CONSTRAINT contract_signatures_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY contract_steps
-    ADD CONSTRAINT contract_steps_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY contracts
-    ADD CONSTRAINT contracts_number_unique UNIQUE (number);
-
-ALTER TABLE ONLY contracts
-    ADD CONSTRAINT contracts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_activities
-    ADD CONSTRAINT crm_activities_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_addresses
-    ADD CONSTRAINT crm_addresses_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_complaints
-    ADD CONSTRAINT crm_complaints_complaint_no_unique UNIQUE (complaint_no);
-
-ALTER TABLE ONLY crm_complaints
-    ADD CONSTRAINT crm_complaints_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_contacts
-    ADD CONSTRAINT crm_contacts_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_customer_categories
-    ADD CONSTRAINT crm_customer_categories_code_unique UNIQUE (code);
-
-ALTER TABLE ONLY crm_customer_categories
-    ADD CONSTRAINT crm_customer_categories_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_customer_type_dtl
-    ADD CONSTRAINT crm_customer_type_dtl_customer_id_customer_type_id_unique UNIQUE (customer_id, customer_type_id);
-
-ALTER TABLE ONLY crm_customer_type_dtl
-    ADD CONSTRAINT crm_customer_type_dtl_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_customer_types
-    ADD CONSTRAINT crm_customer_types_code_unique UNIQUE (code);
-
-ALTER TABLE ONLY crm_customer_types
-    ADD CONSTRAINT crm_customer_types_name_unique UNIQUE (name);
-
-ALTER TABLE ONLY crm_customer_types
-    ADD CONSTRAINT crm_customer_types_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_customers
-    ADD CONSTRAINT crm_customers_code_unique UNIQUE (code);
-
-ALTER TABLE ONLY crm_customers
-    ADD CONSTRAINT crm_customers_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_feedback
-    ADD CONSTRAINT crm_feedback_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_invoice_lines
-    ADD CONSTRAINT crm_invoice_lines_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_invoices
-    ADD CONSTRAINT crm_invoices_invoice_no_unique UNIQUE (invoice_no);
-
-ALTER TABLE ONLY crm_invoices
-    ADD CONSTRAINT crm_invoices_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_invoices
-    ADD CONSTRAINT crm_invoices_sales_order_id_unique UNIQUE (sales_order_id);
-
-ALTER TABLE ONLY crm_lead_conversions
-    ADD CONSTRAINT crm_lead_conversions_lead_id_unique UNIQUE (lead_id);
-
-ALTER TABLE ONLY crm_lead_conversions
-    ADD CONSTRAINT crm_lead_conversions_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_leads
-    ADD CONSTRAINT crm_leads_lead_no_unique UNIQUE (lead_no);
-
-ALTER TABLE ONLY crm_leads
-    ADD CONSTRAINT crm_leads_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_opportunities
-    ADD CONSTRAINT crm_opportunities_opp_no_unique UNIQUE (opp_no);
-
-ALTER TABLE ONLY crm_opportunities
-    ADD CONSTRAINT crm_opportunities_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_payments
-    ADD CONSTRAINT crm_payments_payment_no_unique UNIQUE (payment_no);
-
-ALTER TABLE ONLY crm_payments
-    ADD CONSTRAINT crm_payments_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_price_list_lines
-    ADD CONSTRAINT crm_price_list_lines_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_price_lists
-    ADD CONSTRAINT crm_price_lists_code_unique UNIQUE (code);
-
-ALTER TABLE ONLY crm_price_lists
-    ADD CONSTRAINT crm_price_lists_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_quotation_lines
-    ADD CONSTRAINT crm_quotation_lines_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_quotations
-    ADD CONSTRAINT crm_quotations_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_quotations
-    ADD CONSTRAINT crm_quotations_quote_no_unique UNIQUE (quote_no);
-
-ALTER TABLE ONLY crm_sales_order_lines
-    ADD CONSTRAINT crm_sales_order_lines_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_sales_orders
-    ADD CONSTRAINT crm_sales_orders_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_sales_orders
-    ADD CONSTRAINT crm_sales_orders_quotation_id_unique UNIQUE (quotation_id);
-
-ALTER TABLE ONLY crm_sales_orders
-    ADD CONSTRAINT crm_sales_orders_so_number_unique UNIQUE (so_number);
-
-ALTER TABLE ONLY crm_task_reminders
-    ADD CONSTRAINT crm_task_reminders_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY crm_task_reminders
-    ADD CONSTRAINT crm_task_reminders_task_id_reminded_on_unique UNIQUE (task_id, reminded_on);
-
-ALTER TABLE ONLY crm_tasks
-    ADD CONSTRAINT crm_tasks_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY customer_domains
     ADD CONSTRAINT customer_domains_domain_unique UNIQUE (domain);
@@ -422,9 +167,6 @@ ALTER TABLE ONLY eam_work_orders
 ALTER TABLE ONLY eam_work_orders
     ADD CONSTRAINT eam_work_orders_wo_no_unique UNIQUE (wo_no);
 
-ALTER TABLE ONLY escrow_entries
-    ADD CONSTRAINT escrow_entries_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY exchange_rates
     ADD CONSTRAINT exchange_rates_pkey PRIMARY KEY (id);
 
@@ -469,60 +211,6 @@ ALTER TABLE ONLY lms_sessions
 
 ALTER TABLE ONLY lms_students
     ADD CONSTRAINT lms_students_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_bid_lines
-    ADD CONSTRAINT market_bid_lines_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_bid_specs
-    ADD CONSTRAINT market_bid_specs_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_bids
-    ADD CONSTRAINT market_bids_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_categories
-    ADD CONSTRAINT market_categories_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_category_follows
-    ADD CONSTRAINT market_category_follows_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_category_follows
-    ADD CONSTRAINT market_category_follows_user_id_category_id_unique UNIQUE (user_id, category_id);
-
-ALTER TABLE ONLY market_category_specs
-    ADD CONSTRAINT market_category_specs_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_fees
-    ADD CONSTRAINT market_fees_kind_unique UNIQUE (kind);
-
-ALTER TABLE ONLY market_fees
-    ADD CONSTRAINT market_fees_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_tender_applications
-    ADD CONSTRAINT market_tender_applications_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_tender_awards
-    ADD CONSTRAINT market_tender_awards_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_tender_events
-    ADD CONSTRAINT market_tender_events_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_tender_files
-    ADD CONSTRAINT market_tender_files_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_tender_items
-    ADD CONSTRAINT market_tender_items_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_tender_messages
-    ADD CONSTRAINT market_tender_messages_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_tender_specs
-    ADD CONSTRAINT market_tender_specs_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY market_tenders
-    ADD CONSTRAINT market_tenders_code_unique UNIQUE (code);
-
-ALTER TABLE ONLY market_tenders
-    ADD CONSTRAINT market_tenders_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY meta_actions
     ADD CONSTRAINT meta_actions_pkey PRIMARY KEY (id);
@@ -653,12 +341,6 @@ ALTER TABLE ONLY patches
 ALTER TABLE ONLY patches
     ADD CONSTRAINT patches_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY payments
-    ADD CONSTRAINT payments_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY payments
-    ADD CONSTRAINT payments_receipt_number_unique UNIQUE (receipt_number);
-
 ALTER TABLE ONLY personal_access_tokens
     ADD CONSTRAINT personal_access_tokens_pkey PRIMARY KEY (id);
 
@@ -719,20 +401,8 @@ ALTER TABLE ONLY proc_supplier_types
 ALTER TABLE ONLY proc_suppliers
     ADD CONSTRAINT proc_suppliers_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY ratings
-    ADD CONSTRAINT ratings_contract_id_side_unique UNIQUE (contract_id, side);
-
-ALTER TABLE ONLY ratings
-    ADD CONSTRAINT ratings_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY record_log
     ADD CONSTRAINT record_log_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY representation_requests
-    ADD CONSTRAINT representation_requests_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY representation_requests
-    ADD CONSTRAINT representation_requests_token_hash_unique UNIQUE (token_hash);
 
 ALTER TABLE ONLY role_log
     ADD CONSTRAINT role_log_pkey PRIMARY KEY (id);
@@ -748,15 +418,6 @@ ALTER TABLE ONLY schedules
 
 ALTER TABLE ONLY schedules
     ADD CONSTRAINT schedules_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY school_enquiries
-    ADD CONSTRAINT school_enquiries_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY school_events
-    ADD CONSTRAINT school_events_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY school_visit_requests
-    ADD CONSTRAINT school_visit_requests_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY session_values
     ADD CONSTRAINT session_values_path_unique UNIQUE (path);
@@ -842,9 +503,6 @@ ALTER TABLE ONLY users
 ALTER TABLE ONLY users
     ADD CONSTRAINT users_registry_number_unique UNIQUE (registry_number);
 
-ALTER TABLE ONLY wand_demo_requests
-    ADD CONSTRAINT wand_demo_requests_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY web_contact_messages
     ADD CONSTRAINT web_contact_messages_pkey PRIMARY KEY (id);
 
@@ -890,14 +548,6 @@ CREATE INDEX chats_last_message_at_index ON chats USING btree (last_message_at);
 
 CREATE INDEX climb_bookings_booking_date_index ON climb_bookings USING btree (booking_date);
 
-CREATE INDEX cm_alerts_owner_id_index ON cm_alerts USING btree (owner_id);
-
-CREATE INDEX cm_contracts_owner_id_index ON cm_contracts USING btree (owner_id);
-
-CREATE INDEX cm_performance_reviews_reviewer_id_index ON cm_performance_reviews USING btree (reviewer_id);
-
-CREATE INDEX cm_progress_reports_owner_id_index ON cm_progress_reports USING btree (owner_id);
-
 CREATE INDEX config_user_value_customer_id_index ON config_user_value USING btree (customer_id);
 
 CREATE INDEX config_user_value_user_id_index ON config_user_value USING btree (user_id);
@@ -907,36 +557,6 @@ CREATE INDEX content_map_param_id_record_id_index ON content_map USING btree (pa
 CREATE INDEX content_map_workflow_meta_id_record_id_index ON content_map USING btree (workflow_meta_id, record_id);
 
 CREATE INDEX contents_type_id_index ON contents USING btree (type_id);
-
-CREATE INDEX contract_disputes_status_index ON contract_disputes USING btree (status);
-
-CREATE INDEX contract_steps_status_index ON contract_steps USING btree (status);
-
-CREATE INDEX contracts_status_index ON contracts USING btree (status);
-
-CREATE INDEX crm_activities_owner_id_index ON crm_activities USING btree (owner_id);
-
-CREATE INDEX crm_complaints_assignee_id_index ON crm_complaints USING btree (assignee_id);
-
-CREATE INDEX crm_customers_owner_id_index ON crm_customers USING btree (owner_id);
-
-CREATE INDEX crm_customers_register_no_index ON crm_customers USING btree (register_no);
-
-CREATE INDEX crm_leads_opportunity_id_index ON crm_leads USING btree (opportunity_id);
-
-CREATE INDEX crm_leads_owner_id_index ON crm_leads USING btree (owner_id);
-
-CREATE INDEX crm_opportunities_owner_id_index ON crm_opportunities USING btree (owner_id);
-
-CREATE INDEX crm_quotations_owner_id_index ON crm_quotations USING btree (owner_id);
-
-CREATE INDEX crm_quotations_sales_order_id_index ON crm_quotations USING btree (sales_order_id);
-
-CREATE INDEX crm_sales_orders_owner_id_index ON crm_sales_orders USING btree (owner_id);
-
-CREATE INDEX crm_task_reminders_owner_id_index ON crm_task_reminders USING btree (owner_id);
-
-CREATE INDEX crm_tasks_owner_id_index ON crm_tasks USING btree (owner_id);
 
 CREATE INDEX customer_domains_customer_id_index ON customer_domains USING btree (customer_id);
 
@@ -960,10 +580,6 @@ CREATE INDEX failed_jobs_connection_queue_failed_at_index ON failed_jobs USING b
 
 CREATE INDEX jobs_queue_index ON jobs USING btree (queue);
 
-CREATE INDEX market_bids_status_index ON market_bids USING btree (status);
-
-CREATE INDEX market_tenders_status_index ON market_tenders USING btree (status);
-
 CREATE INDEX meta_actions_grid_meta_id_order_number_index ON meta_actions USING btree (grid_meta_id, order_number);
 
 CREATE INDEX meta_meta_map_src_meta_id_src_param_id_type_index ON meta_meta_map USING btree (src_meta_id, src_param_id, type);
@@ -984,10 +600,6 @@ CREATE INDEX metas_table_name_index ON metas USING btree (table_name);
 
 CREATE INDEX patch_installs_hash_index ON patch_installs USING btree (hash);
 
-CREATE INDEX payments_status_index ON payments USING btree (status);
-
-CREATE INDEX payments_subject_type_subject_id_index ON payments USING btree (subject_type, subject_id);
-
 CREATE INDEX personal_access_tokens_customer_id_index ON personal_access_tokens USING btree (customer_id);
 
 CREATE INDEX personal_access_tokens_expires_at_index ON personal_access_tokens USING btree (expires_at);
@@ -999,8 +611,6 @@ CREATE INDEX record_log_batch_id_index ON record_log USING btree (batch_id);
 CREATE INDEX record_log_meta_id_created_at_index ON record_log USING btree (meta_id, created_at);
 
 CREATE INDEX record_log_table_name_record_id_id_index ON record_log USING btree (table_name, record_id, id);
-
-CREATE INDEX representation_requests_status_created_at_index ON representation_requests USING btree (status, created_at);
 
 CREATE INDEX role_log_role_id_id_index ON role_log USING btree (role_id, id);
 
@@ -1043,114 +653,6 @@ ALTER TABLE ONLY chats
 ALTER TABLE ONLY climb_bookings
     ADD CONSTRAINT climb_bookings_session_id_foreign FOREIGN KEY (session_id) REFERENCES climb_sessions(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY cm_alerts
-    ADD CONSTRAINT cm_alerts_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_collaterals
-    ADD CONSTRAINT cm_collaterals_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY cm_collaterals
-    ADD CONSTRAINT cm_collaterals_party_id_foreign FOREIGN KEY (party_id) REFERENCES cm_contract_parties(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_completion_act_lines
-    ADD CONSTRAINT cm_completion_act_lines_act_id_foreign FOREIGN KEY (act_id) REFERENCES cm_completion_acts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_completion_act_lines
-    ADD CONSTRAINT cm_completion_act_lines_contract_line_id_foreign FOREIGN KEY (contract_line_id) REFERENCES cm_contract_lines(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_completion_act_lines
-    ADD CONSTRAINT cm_completion_act_lines_item_id_foreign FOREIGN KEY (item_id) REFERENCES proc_items(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY cm_completion_acts
-    ADD CONSTRAINT cm_completion_acts_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY cm_contract_lines
-    ADD CONSTRAINT cm_contract_lines_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_contract_lines
-    ADD CONSTRAINT cm_contract_lines_item_id_foreign FOREIGN KEY (item_id) REFERENCES proc_items(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY cm_contract_parties
-    ADD CONSTRAINT cm_contract_parties_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_contract_parties
-    ADD CONSTRAINT cm_contract_parties_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_contract_parties
-    ADD CONSTRAINT cm_contract_parties_supplier_id_foreign FOREIGN KEY (supplier_id) REFERENCES proc_suppliers(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_contract_penalties
-    ADD CONSTRAINT cm_contract_penalties_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_contract_penalties
-    ADD CONSTRAINT cm_contract_penalties_penalty_type_id_foreign FOREIGN KEY (penalty_type_id) REFERENCES cm_penalty_types(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_contract_terms
-    ADD CONSTRAINT cm_contract_terms_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_contract_terms
-    ADD CONSTRAINT cm_contract_terms_template_id_foreign FOREIGN KEY (template_id) REFERENCES cm_term_templates(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_contracts
-    ADD CONSTRAINT cm_contracts_contract_type_id_foreign FOREIGN KEY (contract_type_id) REFERENCES cm_contract_types(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_contracts
-    ADD CONSTRAINT cm_contracts_status_id_foreign FOREIGN KEY (status_id) REFERENCES wfm_status(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_extensions
-    ADD CONSTRAINT cm_extensions_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY cm_fines
-    ADD CONSTRAINT cm_fines_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY cm_fines
-    ADD CONSTRAINT cm_fines_party_id_foreign FOREIGN KEY (party_id) REFERENCES cm_contract_parties(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_fines
-    ADD CONSTRAINT cm_fines_penalty_id_foreign FOREIGN KEY (penalty_id) REFERENCES cm_contract_penalties(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_payment_schedules
-    ADD CONSTRAINT cm_payment_schedules_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_payments
-    ADD CONSTRAINT cm_payments_act_id_foreign FOREIGN KEY (act_id) REFERENCES cm_completion_acts(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_payments
-    ADD CONSTRAINT cm_payments_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY cm_payments
-    ADD CONSTRAINT cm_payments_schedule_id_foreign FOREIGN KEY (schedule_id) REFERENCES cm_payment_schedules(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_performance_reviews
-    ADD CONSTRAINT cm_performance_reviews_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_performance_reviews
-    ADD CONSTRAINT cm_performance_reviews_party_id_foreign FOREIGN KEY (party_id) REFERENCES cm_contract_parties(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY cm_progress_reports
-    ADD CONSTRAINT cm_progress_reports_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cm_terminations
-    ADD CONSTRAINT cm_terminations_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES cm_contracts(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY companies
-    ADD CONSTRAINT companies_created_by_foreign FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY company_invites
-    ADD CONSTRAINT company_invites_company_id_foreign FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY company_invites
-    ADD CONSTRAINT company_invites_created_by_foreign FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY company_invites
-    ADD CONSTRAINT company_invites_used_by_foreign FOREIGN KEY (used_by) REFERENCES users(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY company_members
-    ADD CONSTRAINT company_members_company_id_foreign FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY company_members
-    ADD CONSTRAINT company_members_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY config_user_value
     ADD CONSTRAINT config_user_value_config_id_foreign FOREIGN KEY (config_id) REFERENCES config(id) ON DELETE CASCADE;
 
@@ -1165,183 +667,6 @@ ALTER TABLE ONLY content_map
 
 ALTER TABLE ONLY contents
     ADD CONSTRAINT contents_created_by_foreign FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY contract_disputes
-    ADD CONSTRAINT contract_disputes_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY contract_disputes
-    ADD CONSTRAINT contract_disputes_decided_by_foreign FOREIGN KEY (decided_by) REFERENCES users(id);
-
-ALTER TABLE ONLY contract_disputes
-    ADD CONSTRAINT contract_disputes_opened_by_foreign FOREIGN KEY (opened_by) REFERENCES users(id);
-
-ALTER TABLE ONLY contract_events
-    ADD CONSTRAINT contract_events_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY contract_events
-    ADD CONSTRAINT contract_events_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY contract_items
-    ADD CONSTRAINT contract_items_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY contract_signatures
-    ADD CONSTRAINT contract_signatures_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY contract_signatures
-    ADD CONSTRAINT contract_signatures_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY contract_steps
-    ADD CONSTRAINT contract_steps_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY contracts
-    ADD CONSTRAINT contracts_buyer_company_id_foreign FOREIGN KEY (buyer_company_id) REFERENCES companies(id);
-
-ALTER TABLE ONLY contracts
-    ADD CONSTRAINT contracts_buyer_user_id_foreign FOREIGN KEY (buyer_user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY contracts
-    ADD CONSTRAINT contracts_created_by_foreign FOREIGN KEY (created_by) REFERENCES users(id);
-
-ALTER TABLE ONLY contracts
-    ADD CONSTRAINT contracts_vendor_company_id_foreign FOREIGN KEY (vendor_company_id) REFERENCES companies(id);
-
-ALTER TABLE ONLY contracts
-    ADD CONSTRAINT contracts_vendor_user_id_foreign FOREIGN KEY (vendor_user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY crm_activities
-    ADD CONSTRAINT crm_activities_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_activities
-    ADD CONSTRAINT crm_activities_lead_id_foreign FOREIGN KEY (lead_id) REFERENCES crm_leads(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_activities
-    ADD CONSTRAINT crm_activities_opportunity_id_foreign FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_addresses
-    ADD CONSTRAINT crm_addresses_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_complaints
-    ADD CONSTRAINT crm_complaints_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_complaints
-    ADD CONSTRAINT crm_complaints_status_id_foreign FOREIGN KEY (status_id) REFERENCES wfm_status(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_contacts
-    ADD CONSTRAINT crm_contacts_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_customer_type_dtl
-    ADD CONSTRAINT crm_customer_type_dtl_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_customer_type_dtl
-    ADD CONSTRAINT crm_customer_type_dtl_customer_type_id_foreign FOREIGN KEY (customer_type_id) REFERENCES crm_customer_types(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_customers
-    ADD CONSTRAINT crm_customers_category_id_foreign FOREIGN KEY (category_id) REFERENCES crm_customer_categories(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_customers
-    ADD CONSTRAINT crm_customers_supplier_id_foreign FOREIGN KEY (supplier_id) REFERENCES proc_suppliers(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_feedback
-    ADD CONSTRAINT crm_feedback_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_invoice_lines
-    ADD CONSTRAINT crm_invoice_lines_invoice_id_foreign FOREIGN KEY (invoice_id) REFERENCES crm_invoices(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_invoice_lines
-    ADD CONSTRAINT crm_invoice_lines_item_id_foreign FOREIGN KEY (item_id) REFERENCES proc_items(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_invoice_lines
-    ADD CONSTRAINT crm_invoice_lines_price_line_id_foreign FOREIGN KEY (price_line_id) REFERENCES crm_price_list_lines(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_invoices
-    ADD CONSTRAINT crm_invoices_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_invoices
-    ADD CONSTRAINT crm_invoices_sales_order_id_foreign FOREIGN KEY (sales_order_id) REFERENCES crm_sales_orders(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_lead_conversions
-    ADD CONSTRAINT crm_lead_conversions_category_id_foreign FOREIGN KEY (category_id) REFERENCES crm_customer_categories(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_lead_conversions
-    ADD CONSTRAINT crm_lead_conversions_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_lead_conversions
-    ADD CONSTRAINT crm_lead_conversions_lead_id_foreign FOREIGN KEY (lead_id) REFERENCES crm_leads(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_lead_conversions
-    ADD CONSTRAINT crm_lead_conversions_opportunity_id_foreign FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_leads
-    ADD CONSTRAINT crm_leads_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_leads
-    ADD CONSTRAINT crm_leads_status_id_foreign FOREIGN KEY (status_id) REFERENCES wfm_status(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_opportunities
-    ADD CONSTRAINT crm_opportunities_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_opportunities
-    ADD CONSTRAINT crm_opportunities_lead_id_foreign FOREIGN KEY (lead_id) REFERENCES crm_leads(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_payments
-    ADD CONSTRAINT crm_payments_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_payments
-    ADD CONSTRAINT crm_payments_invoice_id_foreign FOREIGN KEY (invoice_id) REFERENCES crm_invoices(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_price_list_lines
-    ADD CONSTRAINT crm_price_list_lines_item_id_foreign FOREIGN KEY (item_id) REFERENCES proc_items(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_price_list_lines
-    ADD CONSTRAINT crm_price_list_lines_price_list_id_foreign FOREIGN KEY (price_list_id) REFERENCES crm_price_lists(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_price_lists
-    ADD CONSTRAINT crm_price_lists_customer_category_id_foreign FOREIGN KEY (customer_category_id) REFERENCES crm_customer_categories(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_quotation_lines
-    ADD CONSTRAINT crm_quotation_lines_item_id_foreign FOREIGN KEY (item_id) REFERENCES proc_items(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_quotation_lines
-    ADD CONSTRAINT crm_quotation_lines_price_line_id_foreign FOREIGN KEY (price_line_id) REFERENCES crm_price_list_lines(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_quotation_lines
-    ADD CONSTRAINT crm_quotation_lines_quotation_id_foreign FOREIGN KEY (quotation_id) REFERENCES crm_quotations(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_quotations
-    ADD CONSTRAINT crm_quotations_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_quotations
-    ADD CONSTRAINT crm_quotations_opportunity_id_foreign FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_quotations
-    ADD CONSTRAINT crm_quotations_status_id_foreign FOREIGN KEY (status_id) REFERENCES wfm_status(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_sales_order_lines
-    ADD CONSTRAINT crm_sales_order_lines_item_id_foreign FOREIGN KEY (item_id) REFERENCES proc_items(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_sales_order_lines
-    ADD CONSTRAINT crm_sales_order_lines_price_line_id_foreign FOREIGN KEY (price_line_id) REFERENCES crm_price_list_lines(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_sales_order_lines
-    ADD CONSTRAINT crm_sales_order_lines_sales_order_id_foreign FOREIGN KEY (sales_order_id) REFERENCES crm_sales_orders(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_sales_orders
-    ADD CONSTRAINT crm_sales_orders_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE RESTRICT;
-
-ALTER TABLE ONLY crm_sales_orders
-    ADD CONSTRAINT crm_sales_orders_quotation_id_foreign FOREIGN KEY (quotation_id) REFERENCES crm_quotations(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_task_reminders
-    ADD CONSTRAINT crm_task_reminders_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY crm_task_reminders
-    ADD CONSTRAINT crm_task_reminders_task_id_foreign FOREIGN KEY (task_id) REFERENCES crm_tasks(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_tasks
-    ADD CONSTRAINT crm_tasks_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY crm_tasks
-    ADD CONSTRAINT crm_tasks_opportunity_id_foreign FOREIGN KEY (opportunity_id) REFERENCES crm_opportunities(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY cx_invoice_lines
     ADD CONSTRAINT cx_invoice_lines_invoice_id_foreign FOREIGN KEY (invoice_id) REFERENCES cx_invoices(id) ON DELETE CASCADE;
@@ -1394,18 +719,6 @@ ALTER TABLE ONLY eam_work_orders
 ALTER TABLE ONLY eam_work_orders
     ADD CONSTRAINT eam_work_orders_pm_plan_id_foreign FOREIGN KEY (pm_plan_id) REFERENCES eam_pm_plans(id) ON DELETE SET NULL;
 
-ALTER TABLE ONLY escrow_entries
-    ADD CONSTRAINT escrow_entries_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY escrow_entries
-    ADD CONSTRAINT escrow_entries_contract_step_id_foreign FOREIGN KEY (contract_step_id) REFERENCES contract_steps(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY escrow_entries
-    ADD CONSTRAINT escrow_entries_payment_id_foreign FOREIGN KEY (payment_id) REFERENCES payments(id);
-
-ALTER TABLE ONLY escrow_entries
-    ADD CONSTRAINT escrow_entries_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id);
-
 ALTER TABLE ONLY lms_courses
     ADD CONSTRAINT lms_courses_instructor_id_foreign FOREIGN KEY (instructor_id) REFERENCES lms_instructors(id);
 
@@ -1420,120 +733,6 @@ ALTER TABLE ONLY lms_lessons
 
 ALTER TABLE ONLY lms_sessions
     ADD CONSTRAINT lms_sessions_course_id_foreign FOREIGN KEY (course_id) REFERENCES lms_courses(id);
-
-ALTER TABLE ONLY market_bid_lines
-    ADD CONSTRAINT market_bid_lines_bid_id_foreign FOREIGN KEY (bid_id) REFERENCES market_bids(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_bid_lines
-    ADD CONSTRAINT market_bid_lines_tender_item_id_foreign FOREIGN KEY (tender_item_id) REFERENCES market_tender_items(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_bid_specs
-    ADD CONSTRAINT market_bid_specs_bid_id_foreign FOREIGN KEY (bid_id) REFERENCES market_bids(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_bid_specs
-    ADD CONSTRAINT market_bid_specs_content_id_foreign FOREIGN KEY (content_id) REFERENCES contents(id);
-
-ALTER TABLE ONLY market_bid_specs
-    ADD CONSTRAINT market_bid_specs_override_by_foreign FOREIGN KEY (override_by) REFERENCES users(id);
-
-ALTER TABLE ONLY market_bid_specs
-    ADD CONSTRAINT market_bid_specs_tender_spec_id_foreign FOREIGN KEY (tender_spec_id) REFERENCES market_tender_specs(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_bids
-    ADD CONSTRAINT market_bids_company_id_foreign FOREIGN KEY (company_id) REFERENCES companies(id);
-
-ALTER TABLE ONLY market_bids
-    ADD CONSTRAINT market_bids_submitted_by_foreign FOREIGN KEY (submitted_by) REFERENCES users(id);
-
-ALTER TABLE ONLY market_bids
-    ADD CONSTRAINT market_bids_tender_id_foreign FOREIGN KEY (tender_id) REFERENCES market_tenders(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_bids
-    ADD CONSTRAINT market_bids_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY market_categories
-    ADD CONSTRAINT market_categories_parent_id_foreign FOREIGN KEY (parent_id) REFERENCES market_categories(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY market_category_follows
-    ADD CONSTRAINT market_category_follows_category_id_foreign FOREIGN KEY (category_id) REFERENCES market_categories(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_category_follows
-    ADD CONSTRAINT market_category_follows_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_category_specs
-    ADD CONSTRAINT market_category_specs_category_id_foreign FOREIGN KEY (category_id) REFERENCES market_categories(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_applications
-    ADD CONSTRAINT market_tender_applications_applicant_user_id_foreign FOREIGN KEY (applicant_user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY market_tender_applications
-    ADD CONSTRAINT market_tender_applications_company_id_foreign FOREIGN KEY (company_id) REFERENCES companies(id);
-
-ALTER TABLE ONLY market_tender_applications
-    ADD CONSTRAINT market_tender_applications_decided_by_foreign FOREIGN KEY (decided_by) REFERENCES users(id);
-
-ALTER TABLE ONLY market_tender_applications
-    ADD CONSTRAINT market_tender_applications_tender_id_foreign FOREIGN KEY (tender_id) REFERENCES market_tenders(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_applications
-    ADD CONSTRAINT market_tender_applications_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY market_tender_awards
-    ADD CONSTRAINT market_tender_awards_bid_id_foreign FOREIGN KEY (bid_id) REFERENCES market_bids(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_awards
-    ADD CONSTRAINT market_tender_awards_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY market_tender_awards
-    ADD CONSTRAINT market_tender_awards_tender_id_foreign FOREIGN KEY (tender_id) REFERENCES market_tenders(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_awards
-    ADD CONSTRAINT market_tender_awards_tender_item_id_foreign FOREIGN KEY (tender_item_id) REFERENCES market_tender_items(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_events
-    ADD CONSTRAINT market_tender_events_tender_id_foreign FOREIGN KEY (tender_id) REFERENCES market_tenders(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_events
-    ADD CONSTRAINT market_tender_events_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY market_tender_files
-    ADD CONSTRAINT market_tender_files_content_id_foreign FOREIGN KEY (content_id) REFERENCES contents(id);
-
-ALTER TABLE ONLY market_tender_files
-    ADD CONSTRAINT market_tender_files_tender_id_foreign FOREIGN KEY (tender_id) REFERENCES market_tenders(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_files
-    ADD CONSTRAINT market_tender_files_tender_item_id_foreign FOREIGN KEY (tender_item_id) REFERENCES market_tender_items(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_items
-    ADD CONSTRAINT market_tender_items_category_id_foreign FOREIGN KEY (category_id) REFERENCES market_categories(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY market_tender_items
-    ADD CONSTRAINT market_tender_items_tender_id_foreign FOREIGN KEY (tender_id) REFERENCES market_tenders(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_messages
-    ADD CONSTRAINT market_tender_messages_bid_id_foreign FOREIGN KEY (bid_id) REFERENCES market_bids(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_messages
-    ADD CONSTRAINT market_tender_messages_tender_id_foreign FOREIGN KEY (tender_id) REFERENCES market_tenders(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tender_messages
-    ADD CONSTRAINT market_tender_messages_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY market_tender_specs
-    ADD CONSTRAINT market_tender_specs_tender_item_id_foreign FOREIGN KEY (tender_item_id) REFERENCES market_tender_items(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY market_tenders
-    ADD CONSTRAINT market_tenders_category_id_foreign FOREIGN KEY (category_id) REFERENCES market_categories(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY market_tenders
-    ADD CONSTRAINT market_tenders_created_by_foreign FOREIGN KEY (created_by) REFERENCES users(id);
-
-ALTER TABLE ONLY market_tenders
-    ADD CONSTRAINT market_tenders_organizer_company_id_foreign FOREIGN KEY (organizer_company_id) REFERENCES companies(id);
-
-ALTER TABLE ONLY market_tenders
-    ADD CONSTRAINT market_tenders_organizer_user_id_foreign FOREIGN KEY (organizer_user_id) REFERENCES users(id);
 
 ALTER TABLE ONLY meta_actions
     ADD CONSTRAINT meta_actions_form_meta_id_foreign FOREIGN KEY (form_meta_id) REFERENCES metas(id) ON DELETE SET NULL;
@@ -1697,15 +896,6 @@ ALTER TABLE ONLY patches
 ALTER TABLE ONLY patches
     ADD CONSTRAINT patches_released_by_foreign FOREIGN KEY (released_by) REFERENCES users(id) ON DELETE SET NULL;
 
-ALTER TABLE ONLY payments
-    ADD CONSTRAINT payments_company_id_foreign FOREIGN KEY (company_id) REFERENCES companies(id);
-
-ALTER TABLE ONLY payments
-    ADD CONSTRAINT payments_contract_step_id_foreign FOREIGN KEY (contract_step_id) REFERENCES contract_steps(id);
-
-ALTER TABLE ONLY payments
-    ADD CONSTRAINT payments_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id);
-
 ALTER TABLE ONLY pm_tasks
     ADD CONSTRAINT pm_tasks_project_id_foreign FOREIGN KEY (project_id) REFERENCES pm_projects(id);
 
@@ -1736,35 +926,11 @@ ALTER TABLE ONLY proc_supplier_terms
 ALTER TABLE ONLY proc_suppliers
     ADD CONSTRAINT proc_suppliers_supplier_type_id_foreign FOREIGN KEY (supplier_type_id) REFERENCES proc_supplier_types(id) ON DELETE SET NULL;
 
-ALTER TABLE ONLY ratings
-    ADD CONSTRAINT ratings_contract_id_foreign FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY ratings
-    ADD CONSTRAINT ratings_rated_company_id_foreign FOREIGN KEY (rated_company_id) REFERENCES companies(id);
-
-ALTER TABLE ONLY ratings
-    ADD CONSTRAINT ratings_rated_user_id_foreign FOREIGN KEY (rated_user_id) REFERENCES users(id);
-
-ALTER TABLE ONLY ratings
-    ADD CONSTRAINT ratings_rater_user_id_foreign FOREIGN KEY (rater_user_id) REFERENCES users(id);
-
 ALTER TABLE ONLY record_log
     ADD CONSTRAINT record_log_meta_id_foreign FOREIGN KEY (meta_id) REFERENCES metas(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY record_log
     ADD CONSTRAINT record_log_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY representation_requests
-    ADD CONSTRAINT representation_requests_company_id_foreign FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY representation_requests
-    ADD CONSTRAINT representation_requests_content_id_foreign FOREIGN KEY (content_id) REFERENCES contents(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY representation_requests
-    ADD CONSTRAINT representation_requests_decided_by_foreign FOREIGN KEY (decided_by) REFERENCES users(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY representation_requests
-    ADD CONSTRAINT representation_requests_user_id_foreign FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY role_log
     ADD CONSTRAINT role_log_role_id_foreign FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE;

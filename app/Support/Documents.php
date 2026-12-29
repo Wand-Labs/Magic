@@ -302,9 +302,9 @@ class Documents
      *
      * @return array{values: array, names: array, lines: array<string, list<array{values: array, names: array}>>}
      */
-    public static function record(Meta $meta, string|int $id, ?User $user): array
+    public static function record(Meta $meta, string|int $id, ?User $user, bool $justSaved = false): array
     {
-        return self::recordFrom(MetaParam::where('main_meta_id', $meta->id)->get(), MetaDataController::recordAs($user, $meta, $id));
+        return self::recordFrom(MetaParam::where('main_meta_id', $meta->id)->get(), MetaDataController::recordAs($user, $meta, $id, $justSaved));
     }
 
     /**
@@ -709,7 +709,7 @@ class Documents
                 if ($report?->type?->code !== 'report') {
                     continue;
                 }
-                $record = self::record($report, $recordId, $user);
+                $record = self::record($report, $recordId, $user, true);
                 Contents::keep($form, $param, $table, $recordId, self::pdf($report, self::layoutOf($report), [$record]), self::fileName($report, $record), $user);
             } catch (\Throwable $e) {
                 report($e);

@@ -25,7 +25,7 @@ class ProfileController extends Controller
         ]);
     }
 
-    /** PUT /user */
+    /** PUT /user {name, email, current_password}: the password only when the email changes, as a reset link goes to it. */
     public function update(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -33,6 +33,9 @@ class ProfileController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique(User::class, 'email')->ignore($user->id)],
         ]);
+        if ($data['email'] !== $user->email) {
+            $request->validate(['current_password' => ['required', 'string', 'current_password:sanctum']]);
+        }
 
         $user->update($data);
 

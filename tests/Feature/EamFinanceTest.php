@@ -214,4 +214,23 @@ class EamFinanceTest extends TestCase
         $this->assertGreaterThanOrEqual(400, $res->status());
         $this->assertTrue(DB::table('eam_asset_transactions')->where('id', $txn)->exists());
     }
+
+    public function test_a_depreciation_run_posts_the_month_it_previews(): void
+    {
+        $id = fn (string $code) => Meta::where('code', $code)->value('id');
+        $this->getJson("/api/metas/{$id('eam_depreciation_period')}/data")->assertOk()
+            ->assertJsonPath('data.0.period', now()->subMonthNoOverflow()->format('Y-m'));
+
+        // Capitalized four whole months before the 1st of the month, of 24: 20 left.
+        ['id' => $forklift, 'carrying_amount' => $value] = (array) $this->asset('Forklift');
+        DB::table('eam_assets')->where('id', $forklift)->update(['capitalized_on' => '2030-01-20', 'useful_life_years' => 2, 'salvage_value' => $value - 2000]);
+        $row = collect($this->getJson("/api/metas/{$id('eam_depreciation_preview')}/data?per_page=100&filter[period]=2030-06")->assertOk()->json('data'))->firstWhere('asset_id', $forklift);
+        $this->assertSame(20, $row['months_left']);
+        $this->assertEqualsWithDelta(100, (float) $row['amount'], 0.001);
+
+        $this->postJson("/api/metas/{$id('eam_run_depreciation')}/run", ['params' => ['period' => '2030-06']])->assertOk();
+        $txn = DB::table('eam_asset_transactions')->where(['asset_id' => $forklift, 'txn_type' => 'depreciation', 'period' => '2030-06'])->first();
+        $this->assertSame('2030-06-30', $txn->txn_date);
+        $this->assertEqualsWithDelta(100, (float) $txn->amount, 0.001);
+    }
 }

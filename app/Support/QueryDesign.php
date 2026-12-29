@@ -758,10 +758,12 @@ class QueryDesign
 
         if ($c['value_type'] === 'param') {
             $p = ':'.$c['value'];
+            // PostgreSQL's CONCAT takes any type, so it can't tell an untyped parameter's.
+            $text = DbDialect::isPostgres() ? "CAST({$p} AS text)" : $p;
             $right = match ($op) {
-                'contains' => $concat("'%'", $p, "'%'"),
-                'starts' => $concat($p, "'%'"),
-                'ends' => $concat("'%'", $p),
+                'contains' => $concat("'%'", $text, "'%'"),
+                'starts' => $concat($text, "'%'"),
+                'ends' => $concat("'%'", $text),
                 default => $p,
             };
             $test = match ($op) {

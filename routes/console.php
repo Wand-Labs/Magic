@@ -52,7 +52,9 @@ Artisan::command('forms:run-scheduled {code? : Run this schedule now, due or not
     return 0;
 })->purpose('Run the scheduled forms that are due');
 
-Schedule::command('customers:each forms:run-scheduled')->everyMinute()->withoutOverlapping()->onOneServer();
+// A restart in the middle of a run leaves its lock behind (Laravel keeps one a day), so it ends after an hour.
+// shortcut: a run longer than that can overlap the next, raise it if a schedule saves for over an hour.
+Schedule::command('customers:each forms:run-scheduled')->everyMinute()->withoutOverlapping(60)->onOneServer();
 
 /** Mongolbank's exchange rates, fetched once and written into the company (App\Support\ExchangeRates). */
 Artisan::command('rates:mongolbank', function () {
@@ -60,7 +62,7 @@ Artisan::command('rates:mongolbank', function () {
 })->purpose('Read Mongolbank exchange rates');
 
 // Mongolbank publishes in the late afternoon; the morning run catches a missed day.
-Schedule::command('customers:each rates:mongolbank')->twiceDaily(9, 18)->timezone(ExchangeRates::TIMEZONE)->withoutOverlapping()->onOneServer();
+Schedule::command('customers:each rates:mongolbank')->twiceDaily(9, 18)->timezone(ExchangeRates::TIMEZONE)->withoutOverlapping(60)->onOneServer();
 
 /** Deletes uploads that no record holds, a day after they came: forms closed without saving. */
 Artisan::command('contents:prune', function () {

@@ -161,6 +161,17 @@ class MetaParam extends Model
             ?: 'name';
     }
 
+    /**
+     * For a grid column showing another field's looked-up record: that lookup field and the
+     * record's column (column_path "supplier_id.phone"); null for any other param.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    public function lookupValue(): ?array
+    {
+        return preg_match('/^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/', (string) $this->column_path, $m) ? [$m[1], $m[2]] : null;
+    }
+
     public function getDisplayAsAttribute(): ?string
     {
         return $this->is_select && $this->ref_meta_id ? $this->displayField() : null;

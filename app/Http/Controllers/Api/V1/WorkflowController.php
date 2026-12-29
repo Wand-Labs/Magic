@@ -160,6 +160,7 @@ class WorkflowController extends Controller
     {
         Access::require($request->user(), $meta, 'view');
         $table = $this->workflow($meta, true);
+        $this->requireInAList($request, $meta, $id);
         $row = $this->row($table, $id);
         abort_if(in_array((int) $row->status_id, Access::hiddenStatuses($request->user()), true), 404, 'Record not found.');
 
@@ -175,6 +176,7 @@ class WorkflowController extends Controller
     {
         Access::require($request->user(), $meta, 'view');
         $table = $this->workflow($meta, true);
+        $this->requireInAList($request, $meta, $id);
         $data = $request->validate([
             'transition_id' => ['required', 'integer'],
             'source_id' => ['nullable', 'integer'],
@@ -270,6 +272,12 @@ class WorkflowController extends Controller
         abort_unless(Schema::hasColumn($table, 'status_id'), 422, __('The table ":table" needs a status_id column for this workflow.', ['table' => $table]));
 
         return $table;
+    }
+
+    /** Where the user's lists show only their own records, another's can't be seen or moved by its id. */
+    private function requireInAList(Request $request, Meta $meta, int $id): void
+    {
+        abort_unless(app(MetaDataController::class)->isInAList($request->user(), $meta, $id), 404, 'Record not found.');
     }
 
     private function row(string $table, int $id): object

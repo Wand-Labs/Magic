@@ -57,6 +57,21 @@ class QueryGridTest extends TestCase
             ->assertJsonPath('total', 1);
     }
 
+    public function test_sorting_by_equal_values_shows_every_row_once_across_pages(): void
+    {
+        DB::table('proc_items')->insert(array_map(fn (int $i) => ['code' => "TIE-{$i}", 'name' => "Tie {$i}", 'category' => 'Tie '.$i % 3, 'unit' => 'pcs', 'unit_price' => 1], range(1, 300)));
+        $grid = $this->metaId('proc_items_grid');
+        $ids = DB::table('proc_items')->orderBy('category')->orderBy('id')->pluck('id')->all();
+        $shown = fn (string $sort) => collect(range(1, (int) ceil(count($ids) / 20)))
+            ->flatMap(fn (int $page) => $this->getJson("/api/metas/{$grid}/data?page={$page}{$sort}")->assertOk()->json('data.*.id'))->all();
+
+        $this->assertSame($ids, $shown('&sort=category'));
+
+        // The grid's own sort too, which scheduled forms read their rows by.
+        Meta::find($grid)->update(['json_config' => ['sort' => [['field' => 'category', 'dir' => 'asc']]]]);
+        $this->assertSame($ids, $shown(''));
+    }
+
     public function test_named_parameter_values_cannot_change_the_query(): void
     {
         $grid = $this->metaId('proc_orders_grid');

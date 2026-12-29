@@ -36,6 +36,7 @@ class ForgotPasswordTest extends TestCase
     public function test_the_emailed_link_sets_a_new_password_and_signs_in(): void
     {
         $user = User::factory()->create(['password' => Hash::make('old-password-1')]);
+        $old = $user->createToken('stolen')->accessToken;
 
         $this->postJson('/api/forgot-password', ['email' => $user->email])->assertOk();
 
@@ -43,6 +44,9 @@ class ForgotPasswordTest extends TestCase
             ->assertOk()
             ->assertJsonStructure(['token', 'user']);
         $this->assertTrue(Hash::check('new-password-1', $user->fresh()->password));
+        // Signed out everywhere else: only the login just made is left.
+        $this->assertModelMissing($old);
+        $this->assertSame(1, $user->tokens()->count());
     }
 
     public function test_an_unknown_email_gets_the_same_answer_and_no_email(): void
