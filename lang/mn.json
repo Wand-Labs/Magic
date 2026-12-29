@@ -49,7 +49,6 @@
     "A :typecode can't be made from this meta.": "Энэ метагаас :typecode үүсгэх боломжгүй.",
     "A chart filter can't use \":op\".": "Графикийн шүүлтүүр \":op\"-г ашиглах боломжгүй.",
     "A chart filter value must be text or a number.": "Графикийн шүүлтүүрийн утга текст эсвэл тоо байх ёстой.",
-    "A form cannot run itself.": "Маягт өөрийгөө ажиллуулж чадахгүй.",
     "A join can't compare with \":op\".": "Холболт \":op\"-ээр харьцуулах боломжгүй.",
     "A list (like roleId) can only be compared with == or !=.": "Жагсаалтыг (roleId гэх мэт) зөвхөн == эсвэл != -ээр харьцуулна.",
     "A measure must count, sum, average, or take the lowest or highest value.": "Хэмжигдэхүүн тоолох, нийлбэр, дундаж, эсвэл хамгийн бага/их утгыг авах ёстой.",
@@ -90,7 +89,6 @@
     "Only apps can use a theme.": "Зөвхөн апп загвар ашиглаж чадна.",
     "Only chart metas draw charts.": "Зөвхөн график мета график зурна.",
     "Only datagrid, form, calendar, gantt, statement and report metas have data.": "Зөвхөн datagrid, form, calendar, gantt, statement, report мета өгөгдөлтэй.",
-    "Only forms have process flows.": "Зөвхөн маягт процессын урсгалтай.",
     "Only get metas fill forms.": "Зөвхөн get мета маягт бөглөнө.",
     "Only matrix metas have a matrix.": "Зөвхөн матриц мета матрицтай.",
     "Only notification metas send notifications.": "Зөвхөн мэдэгдлийн мета мэдэгдэл илгээнэ.",
@@ -772,5 +770,7 @@
     "Open a company first to change its settings.": "Тохиргоог өөрчлөхийн тулд эхлээд компани нээнэ үү.",
     "This field has no setting to be kept in.": "Энэ талбарт хадгалах тохиргоо заагаагүй байна.",
     "Only the fields of a form with no table can keep a setting.": "Зөвхөн хүснэгтгүй формын талбар тохиргоо хадгална.",
-    "A secret field cannot keep a setting: scripts can read settings.": "Нууц талбар тохиргоо хадгалж болохгүй: скрипт тохиргоог уншдаг."
+    "A secret field cannot keep a setting: scripts can read settings.": "Нууц талбар тохиргоо хадгалж болохгүй: скрипт тохиргоог уншдаг.",
+    "A form or model cannot run itself.": "Маягт, модель өөрийгөө ажиллуулж чадахгүй.",
+    "Only forms and models have process flows.": "Зөвхөн маягт, модель процессын урсгалтай."
 }
