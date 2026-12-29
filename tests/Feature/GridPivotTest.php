@@ -131,4 +131,32 @@ class GridPivotTest extends TestCase
         $this->putJson("{$url}/{$other}", ['is_shared' => false])->assertOk()->assertJsonPath('is_default', false);
         $this->deleteJson("{$url}/{$id}")->assertNoContent();
     }
+
+    public function test_a_model_has_a_chart_and_a_chart_meta_reads_one(): void
+    {
+        $url = "/api/metas/{$this->sales}";
+        // Nothing set yet: how many records each shop has, by its name.
+        $this->getJson("{$url}/chart")->assertOk()->assertJsonPath('group_by', 'shop_id')
+            ->assertJsonPath('rows.0.label', 'North')->assertJsonPath('rows.0.values.m0', 3);
+
+        $config = ['type' => 'column', 'x' => 'kind', 'split' => 'shop_id', 'measures' => [['agg' => 'sum', 'column' => 'amount']], 'filters' => [['column' => 'paid', 'op' => '=', 'value' => '1']]];
+        $this->putJson($url, ['json_config_patch' => ['view_chart' => $config]])->assertOk();
+        // The grid's filters and scope hold, and the chart's own can be changed.
+        $this->getJson("{$url}/chart?filter[kind]=tea&scope[shop_id]={$this->shop}")->assertOk()
+            ->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.values.s0', 10)->assertJsonPath('series.0.label', 'North');
+        $this->getJson("{$url}/chart?filter[kind]=tea&scope[shop_id]={$this->shop}&chart[paid]=")->assertJsonPath('rows.0.values.s0', 30);
+
+        $columns = collect($this->getJson("{$url}/columns")->assertOk()->json())->keyBy('name');
+        $this->assertSame('text', $columns['shop_id']['kind']);
+        $this->assertFalse($columns->has('pin'));
+        $this->postJson("{$url}/chart/preview", ['config' => ['x' => 'pin']])->assertUnprocessable();
+
+        $chart = $this->postJson("{$url}/derive", ['type' => 'chart', 'name' => 'Sales', 'code' => 'pv_chart'])->assertCreated()->json('id');
+        $this->assertSame($this->sales, Meta::find($chart)->ref_meta_id);
+        $this->getJson("/api/metas/{$chart}/chart")->assertOk()->assertJsonPath('rows.0.label', 'North');
+
+        // Seeing the model is what its chart takes.
+        Sanctum::actingAs(User::factory()->create());
+        $this->getJson("{$url}/chart")->assertForbidden();
+    }
 }

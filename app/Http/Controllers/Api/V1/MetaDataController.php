@@ -573,6 +573,16 @@ class MetaDataController extends Controller
     }
 
     /**
+     * The records a request's search, filters and scope leave (see filtered), for a model's chart.
+     *
+     * @return array{0: ?Builder, 1: Collection<int, string>}
+     */
+    public function records(Request $request, Meta $meta): array
+    {
+        return $this->filtered($request, $meta, $this->source($meta));
+    }
+
+    /**
      * The meta's records with its filters applied (see index), unordered, or the labels of
      * required filters still empty.
      *

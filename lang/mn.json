@@ -763,5 +763,6 @@
     "This button needs a meta to connect to.": "Энэ товчинд холбох мета сонгоогүй байна.",
     "Choose the datagrid or model whose records this button connects.": "Энэ товчны холбох бичлэгүүдтэй datagrid эсвэл моделийг сонгоно уу.",
     "Connections": "Холбоосууд",
-    "Only the person who made this pivot version or a designer can change it.": "Энэ пивот хувилбарыг зөвхөн үүсгэсэн хүн эсвэл дизайнер өөрчилж болно."
+    "Only the person who made this pivot version or a designer can change it.": "Энэ пивот хувилбарыг зөвхөн үүсгэсэн хүн эсвэл дизайнер өөрчилж болно.",
+    "This chart has no query, table, query meta or model to read from yet.": "Энэ диаграмд унших query, хүснэгт, query мета эсвэл модель хараахан алга."
 }

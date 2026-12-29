@@ -83,8 +83,8 @@ class MetaDerive
             } elseif ($type->code === 'excel_import') {
                 $values['table_name'] = $source->table_name;
                 $values['json_config'] = ['mode' => 'insert'];
-            } elseif ($fromQuery) {
-                // Reads the query meta's SQL (see QueryDesign::readFrom).
+            } elseif ($fromQuery || ($type->code === 'chart' && $source->isModel())) {
+                // Reads the query meta's SQL (see QueryDesign::readFrom), or the model's records (ChartQuery).
                 $values['ref_meta_id'] = $source->id;
             } elseif ($source->table_name) {
                 $values['table_name'] = $source->table_name;
@@ -95,7 +95,7 @@ class MetaDerive
 
             if ($type->code === 'query') {
                 self::queryOfTable($meta, $source, $user);
-            } elseif (! in_array($type->code, ['matrix', 'workspace'], true)) {
+            } elseif (! in_array($type->code, ['matrix', 'workspace'], true) && ! ($type->code === 'chart' && $source->isModel())) {
                 self::copyColumns($source, $meta, $type->code);
             }
 

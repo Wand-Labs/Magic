@@ -10,7 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * The numbers behind chart metas (see ChartQuery for what json_config holds), and the
+ * The numbers behind chart metas and models' charts (see ChartQuery for what json_config holds), and the
  * columns the chart builder can pick from.
  */
 class ChartController extends Controller
@@ -24,10 +24,30 @@ class ChartController extends Controller
     {
         Access::require($request->user(), $meta, 'view');
         $this->requireChart($meta);
+        if ($meta->isModel()) {
+            return $this->ofModel($request, $meta);
+        }
 
         $filters = $request->query('filter');
 
         return response()->json(ChartQuery::run($meta, $meta->json_config ?? [], $request->user(), $request->query('from'), $request->query('to'), is_array($filters) ? $filters : [], $this->dashboardFilters($request)));
+    }
+
+    /**
+     * A model's own chart (json_config.view_chart), of the records its grid's search=, filter[] and
+     * scope[] leave; chart[column]=value changes the chart's own filters.
+     */
+    private function ofModel(Request $request, Meta $model): JsonResponse
+    {
+        Access::requireRecords($request->user(), $model);
+        $config = (array) ($model->json_config['view_chart'] ?? []);
+        [$records, $missing] = app(MetaDataController::class)->records($request, $model);
+        if (! $records) {
+            return response()->json(['type' => $config['type'] ?? 'column', 'format' => 'number', 'group_by' => null, 'bucket' => null, 'series' => [], 'rows' => [], 'truncated' => false, 'filters' => [], 'missing_filters' => $missing]);
+        }
+        $own = $request->query('chart');
+
+        return response()->json(ChartQuery::run($model, $config, $request->user(), $request->query('from'), $request->query('to'), is_array($own) ? $own : [], [], $records));
     }
 
     /**
@@ -87,6 +107,6 @@ class ChartController extends Controller
     private function requireChart(Meta $meta): void
     {
         $meta->loadMissing('type');
-        abort_unless($meta->type?->code === 'chart', 422, 'Only chart metas draw charts.');
+        abort_unless($meta->type?->code === 'chart' || $meta->isModel(), 422, 'Only chart metas and models draw charts.');
     }
 }

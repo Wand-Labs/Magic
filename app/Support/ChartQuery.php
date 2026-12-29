@@ -4,9 +4,11 @@ namespace App\Support;
 
 use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Models\Meta;
+use App\Models\MetaParam;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -16,7 +18,9 @@ use Illuminate\Support\Str;
  *
  * A chart reads from its query_string, its table_name (any column of the table) or, with
  * neither, the query meta its ref_meta_id names (the query's columns; :user_id and :today are
- * bound). Its values, group by, split and filters are its params (MetaSettings::chartConfig),
+ * bound) or the model it names. A model also has a chart of its own (json_config.view_chart). A
+ * model's fields go by their labels, and its lookups and statuses by their names; without an x it
+ * is grouped by the first field that fits. Its values, group by, split and filters are its params (MetaSettings::chartConfig),
  * shown in json_config like the rest:
  *
  *   type      column | bar | line | area | pie | donut | kpi | table
@@ -54,10 +58,13 @@ class ChartQuery
     /**
      * The columns a chart can use, with a rough kind for the builder's pickers.
      *
-     * @return array<int, array{name: string, kind: string}>
+     * @return array<int, array{name: string, kind: string, label?: string}>
      */
     public static function columns(Meta $chart, ?User $user): array
     {
+        if ($model = self::model($chart)) {
+            return self::modelColumns($model);
+        }
         $sql = self::sql($chart);
         if ($sql === '') {
             return array_map(fn (array $c) => ['name' => $c['name'], 'kind' => self::kind($c['type_name'] ?? $c['type'] ?? '')], Schema::getColumns(self::table($chart)));
@@ -93,13 +100,18 @@ class ChartQuery
      *
      * @param  array<string, mixed>  $filterValues
      * @param  list<array{column: string, op: string, value: string}>  $dashboardFilters
+     * @param  ?Builder  $records  a model's records as its grid's search and filters leave them, instead of all
      * @return array{type: string, format: string, group_by: ?string, bucket: ?string, series: array, rows: array, truncated: bool, filters: array, kpi?: array}
      */
-    public static function run(Meta $chart, array $config, ?User $user, ?string $from = null, ?string $to = null, array $filterValues = [], array $dashboardFilters = []): array
+    public static function run(Meta $chart, array $config, ?User $user, ?string $from = null, ?string $to = null, array $filterValues = [], array $dashboardFilters = [], ?Builder $records = null): array
     {
         $columns = self::columns($chart, $user);
         $names = array_column($columns, 'name');
-        $c = self::config($config, $names);
+        $model = self::model($chart);
+        if ($model && empty($config['x']) && ($config['type'] ?? null) !== 'kpi') {
+            $config = [...$config, ...self::usualGroup($model, $names)];
+        }
+        $c = self::config($config, $names, array_column($columns, 'label', 'name'));
         foreach ($dashboardFilters as $f) {
             if (in_array($f['column'], $names, true)) {
                 $c['filters'][] = ['column' => $f['column'], 'op' => $f['op'], 'value' => $f['value'], 'label' => null, 'dashboard' => true];
@@ -127,8 +139,8 @@ class ChartQuery
         }
         $range = [self::day($from), self::day($to)];
 
-        $base = function (array $range) use ($chart, $user, $c, $names): Builder {
-            $query = self::source($chart, $user);
+        $base = function (array $range) use ($chart, $user, $c, $names, $records): Builder {
+            $query = $records ? DB::query()->fromSub(clone $records, 'q') : self::source($chart, $user);
             if (in_array('status_id', $names, true) && ($hidden = Access::hiddenStatuses($user))) {
                 $query->where(fn ($q) => $q->whereNull('status_id')->orWhereNotIn('status_id', $hidden));
             }
@@ -146,7 +158,7 @@ class ChartQuery
         };
 
         $series = array_map(fn (array $m, int $i) => ['key' => "m{$i}", 'label' => $m['label']], $c['measures'], array_keys($c['measures']));
-        $out = ['type' => $c['type'], 'format' => $c['format'], 'group_by' => $c['x'], 'bucket' => $c['bucket'], 'series' => $series, 'rows' => [], 'truncated' => false, 'filters' => $shown];
+        $out = ['type' => $c['type'], 'format' => $c['format'], 'group_by' => $c['x'], 'group_label' => array_column($columns, 'label', 'name')[$c['x']] ?? null, 'bucket' => $c['bucket'], 'series' => $series, 'rows' => [], 'truncated' => false, 'filters' => $shown];
 
         if ($c['type'] === 'kpi') {
             $value = fn (array $range) => self::read(function () use ($base, $range, $c) {
@@ -191,14 +203,19 @@ class ChartQuery
 
         [$rows, $cut] = self::sortAndLimit($rows, $c, $additive && ! $c['split'] && in_array($c['type'], ['pie', 'donut'], true));
 
-        $labels = self::lookupLabels($c['x_lookup'], array_column($rows, 'x'));
+        $labels = $model ? self::modelNames($model, $c['x'], array_column($rows, 'x')) : [];
+        $labels = self::lookupLabels($c['x_lookup'], array_column($rows, 'x')) + $labels;
+        if ($model && $c['split']) {
+            $splits = self::modelNames($model, $c['split'], array_column($series, 'label'));
+            $series = array_map(fn (array $s) => ['label' => $splits[$s['label']] ?? $s['label']] + $s, $series);
+        }
         $rows = array_map(fn (array $r) => $r + ['label' => $r['x'] === '__other__' ? 'Other' : ($labels[$r['x']] ?? $r['x'])], $rows);
 
         return ['series' => $series, 'rows' => $rows, 'truncated' => $truncated || $cut || $groups->count() >= self::MAX_GROUPS] + $out;
     }
 
     /** The config with defaults, or 422 naming what's wrong. */
-    private static function config(array $config, array $names): array
+    private static function config(array $config, array $names, array $labels = []): array
     {
         $column = function (mixed $value, string $what, bool $required = false) use ($names): ?string {
             if ($value === null || $value === '') {
@@ -218,7 +235,7 @@ class ChartQuery
             $agg = $m['agg'] ?? 'count';
             abort_unless(in_array($agg, self::AGGREGATES, true), 422, 'A measure must count, sum, average, or take the lowest or highest value.');
             $col = $column($m['column'] ?? null, 'measure column', $agg !== 'count');
-            $measures[] = ['agg' => $agg, 'column' => $col, 'label' => is_string($m['label'] ?? null) && $m['label'] !== '' ? $m['label'] : self::measureLabel($agg, $col)];
+            $measures[] = ['agg' => $agg, 'column' => $col, 'label' => is_string($m['label'] ?? null) && $m['label'] !== '' ? $m['label'] : self::measureLabel($agg, $labels[$col] ?? $col)];
         }
         $measures = $measures ?: [['agg' => 'count', 'column' => null, 'label' => 'Count']];
         // A pie shows one measure, a kpi one number.
@@ -237,7 +254,7 @@ class ChartQuery
             $value = $f['value'] ?? null;
             abort_unless($value === null || is_scalar($value), 422, 'A chart filter value must be text or a number.');
             $col = $column($f['column'] ?? null, 'filter column', true);
-            $label = is_string($f['label'] ?? null) && $f['label'] !== '' ? $f['label'] : Str::ucfirst(Str::of($col)->replace('_', ' ')->lower()->toString());
+            $label = is_string($f['label'] ?? null) && $f['label'] !== '' ? $f['label'] : ($labels[$col] ?? Str::ucfirst(Str::of($col)->replace('_', ' ')->lower()->toString()));
             $filters[] = ['column' => $col, 'op' => $op, 'value' => $value, 'label' => $label];
         }
 
@@ -274,9 +291,82 @@ class ChartQuery
         };
     }
 
+    /** The model whose records the chart reads: itself, or the one its ref_meta_id names when it has no query or table. */
+    private static function model(Meta $chart): ?Meta
+    {
+        if ($chart->isModel()) {
+            return $chart;
+        }
+        if (! $chart->ref_meta_id || trim((string) $chart->query_string) !== '' || trim((string) $chart->table_name) !== '') {
+            return null;
+        }
+        $model = Meta::with('type')->find($chart->ref_meta_id);
+
+        return $model?->isModel() ? $model : null;
+    }
+
+    /** @return list<array{name: string, kind: string, label: string}> a model's fields that are in its table, never its secrets */
+    private static function modelColumns(Meta $model): array
+    {
+        $table = self::table($model);
+        $types = array_column(Schema::getColumns($table), 'type_name', 'name');
+        $params = self::modelParams($model);
+
+        return $params->reject(fn (MetaParam $p) => in_array($p->field_path, SecretFields::of($params, $table), true))
+            ->filter(fn (MetaParam $p) => isset($types[$p->field_path]))->unique('field_path')
+            ->map(fn (MetaParam $p) => [
+                'name' => $p->field_path,
+                // Ids stand for names here, so they are no numbers to add up.
+                'kind' => self::isNamed($p) ? 'text' : self::kind($types[$p->field_path]),
+                'label' => $p->label_name ?: $p->param_name,
+            ])->values()->all();
+    }
+
+    /** @return Collection<int, MetaParam> */
+    private static function modelParams(Meta $model): Collection
+    {
+        return MetaParam::inFormOrder(MetaParam::where('main_meta_id', $model->id)->orderBy('order_number')->get());
+    }
+
+    private static function isNamed(MetaParam $param): bool
+    {
+        return $param->field_path === 'status_id' || ($param->is_select && $param->ref_meta_id);
+    }
+
+    /** What a model's chart groups by until something is picked: its status, a choice, a date by month, else its first field. */
+    private static function usualGroup(Meta $model, array $names): array
+    {
+        $params = self::modelParams($model)->filter(fn (MetaParam $p) => in_array($p->field_path, $names, true) && ! $p->is_primary);
+        $shown = $params->where('is_show', true);
+        $param = ($model->ref_meta_id ? $params->firstWhere('field_path', 'status_id') : null)
+            ?? $shown->first(fn (MetaParam $p) => self::isNamed($p) || is_array($p->json_config['options'] ?? null))
+            ?? $shown->first(fn (MetaParam $p) => in_array($p->data_type, ['date', 'datetime'], true))
+            ?? $shown->first();
+
+        return ['x' => $param?->field_path, 'bucket' => in_array($param?->data_type, ['date', 'datetime'], true) ? 'month' : null];
+    }
+
+    /** What a model's field shows for these values: a status's or looked-up record's name, yes or no. */
+    private static function modelNames(Meta $model, string $field, array $values): array
+    {
+        $param = self::modelParams($model)->firstWhere('field_path', $field);
+        if ($param?->data_type === 'boolean') {
+            return ['1' => __('Yes'), '' => __('No')];
+        }
+        $ids = array_values(array_filter($values, 'is_numeric'));
+        if ($field === 'status_id') {
+            return DB::table('wfm_status')->whereIn('id', $ids)->pluck('name', 'id')->all();
+        }
+
+        return $param ? MetaDataController::lookupNames($param, collect($ids)->map(fn (string $id) => (object) [$field => $id])) : [];
+    }
+
     /** The chart's SELECT: its own query_string, or with neither that nor a table, its query meta's. */
     private static function sql(Meta $chart): string
     {
+        if (self::model($chart)) {
+            return '';
+        }
         $sql = trim((string) $chart->query_string);
         if ($sql === '' && trim((string) $chart->table_name) === '') {
             $sql = QueryDesign::readFrom($chart) ?? '';
@@ -299,8 +389,8 @@ class ChartQuery
     /** The chart's table, or 422 when it can't be read. */
     private static function table(Meta $chart): string
     {
-        $table = trim((string) $chart->table_name);
-        abort_if($table === '', 422, 'This chart has no query, table or query meta to read from yet.');
+        $table = trim((string) (self::model($chart) ?? $chart)->table_name);
+        abort_if($table === '', 422, __('This chart has no query, table, query meta or model to read from yet.'));
         abort_if(in_array(strtolower($table), MetaDataController::BLOCKED_TABLES, true), 422, 'This table cannot be used by a meta.');
         abort_unless(Schema::hasTable($table), 422, __('The table ":table" does not exist.', ['table' => $table]));
 
