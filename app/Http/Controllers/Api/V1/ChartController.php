@@ -8,6 +8,7 @@ use App\Support\Access;
 use App\Support\ChartQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 /**
  * The numbers behind chart metas and the charts of models and datagrids (see ChartQuery for what json_config holds), and the
@@ -80,18 +81,22 @@ class ChartController extends Controller
         return $out;
     }
 
-    /** POST /metas/{meta}/chart/preview {config, from, to} — its builder tries a config before saving it. */
+    /**
+     * POST /metas/{meta}/chart/preview {config, from, to} — its builder tries a config before saving
+     * it. Anyone who can open a model or datagrid draws a chart of their own this way, of the records
+     * the query's search=, filter[] and scope[] leave.
+     */
     public function preview(Request $request, Meta $meta): JsonResponse
     {
-        Access::requireDesign($request->user(), $meta);
-        $this->requireChart($meta);
+        $this->requireOwnChart($request, $meta);
         $data = $request->validate([
             'config' => ['present', 'array'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
         ]);
         if ($meta->type->code !== 'chart') {
-            return $this->ofRecords($request, $meta, $data['config']);
+            // Names from another meta's table are the designer's to choose.
+            return $this->ofRecords($request, $meta, Access::designs($request->user(), $meta) ? $data['config'] : Arr::except($data['config'], 'x_lookup'));
         }
 
         return response()->json(ChartQuery::run($meta, $data['config'], $request->user(), $data['from'] ?? null, $data['to'] ?? null));
@@ -100,10 +105,15 @@ class ChartController extends Controller
     /** GET /metas/{meta}/columns — what the chart's table or query offers, for the builder. */
     public function columns(Request $request, Meta $meta): JsonResponse
     {
-        Access::requireDesign($request->user(), $meta);
-        $this->requireChart($meta);
+        $this->requireOwnChart($request, $meta);
 
         return response()->json(ChartQuery::columns($meta, $request->user()));
+    }
+
+    private function requireOwnChart(Request $request, Meta $meta): void
+    {
+        $this->requireChart($meta);
+        $meta->type->code === 'chart' ? Access::requireDesign($request->user(), $meta) : Access::requireRecords($request->user(), $meta);
     }
 
     private function requireChart(Meta $meta): void

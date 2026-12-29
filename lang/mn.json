@@ -764,5 +764,9 @@
     "Choose the datagrid or model whose records this button connects.": "Энэ товчны холбох бичлэгүүдтэй datagrid эсвэл моделийг сонгоно уу.",
     "Connections": "Холбоосууд",
     "Only the person who made this pivot version or a designer can change it.": "Энэ пивот хувилбарыг зөвхөн үүсгэсэн хүн эсвэл дизайнер өөрчилж болно.",
-    "This chart has no query, table, query meta or model to read from yet.": "Энэ диаграмд унших query, хүснэгт, query мета эсвэл модель хараахан алга."
+    "This chart has no query, table, query meta or model to read from yet.": "Энэ диаграмд унших query, хүснэгт, query мета эсвэл модель хараахан алга.",
+    "This view is too big to keep.": "Энэ харагдац хадгалахад хэт том байна.",
+    "Only the person who made this view or a designer can change it.": "Энэ харагдацыг зөвхөн үүсгэсэн хүн эсвэл загварчлагч өөрчилнө.",
+    "Only the owner of the platform can show companies each other's records.": "Компаниудад бие биеийнхээ бичлэгийг зөвхөн платформын эзэн харуулж чадна.",
+    "Apply the table to the database first: it doesn't keep each record's company yet.": "Эхлээд хүснэгтийг өгөгдлийн санд хэрэгжүүлнэ үү: бичлэг бүрийн компанийг хараахан хадгалдаггүй."
 }

@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Http\Controllers\Api\V1\MetaLibraryController;
 use App\Http\Controllers\Api\V1\MetaParamController;
 use App\Http\Controllers\Api\V1\MetaPivotController;
+use App\Http\Controllers\Api\V1\MetaSavedViewController;
 use App\Http\Controllers\Api\V1\MetaStructureController;
 use App\Http\Controllers\Api\V1\MetaTransferController;
 use App\Http\Controllers\Api\V1\MetaTypeController;
@@ -276,6 +277,7 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
     Route::put('/metas/{meta}/widget-views', [GridWidgetViewController::class, 'save'])->middleware('meta.version');
     // The versions of a grid's pivot table people keep and share.
     Route::apiResource('metas.pivots', MetaPivotController::class)->except('show');
+    Route::apiResource('metas.views', MetaSavedViewController::class)->except('show');
     // The builder studio: an app's menu, a grid's columns, a form's fields or a tab set's tabs in one save.
     Route::put('/metas/{meta}/structure', [StructureController::class, 'save'])->middleware('meta.version');
     Route::put('/metas/{meta}/app', [StructureController::class, 'saveApp'])->middleware('meta.version');
@@ -315,6 +317,7 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
     Route::post('/excel-structure', [ExcelStructureController::class, 'upload']);
     Route::get('/metas/{meta}/structure', [MetaStructureController::class, 'show']);
     Route::post('/metas/{meta}/structure/apply', [MetaStructureController::class, 'apply']);
+    Route::put('/metas/{meta}/structure/company', [MetaStructureController::class, 'company']);
     Route::get('/excel-structure/{token}', [ExcelStructureController::class, 'show']);
     Route::post('/excel-structure/{token}/columns', [ExcelStructureController::class, 'columns']);
     Route::post('/excel-structure/{token}/create', [ExcelStructureController::class, 'create']);

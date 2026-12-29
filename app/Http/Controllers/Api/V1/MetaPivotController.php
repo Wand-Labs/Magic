@@ -7,6 +7,7 @@ use App\Models\Meta;
 use App\Models\MetaPivot;
 use App\Models\User;
 use App\Support\Access;
+use App\Support\CustomerSchema;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,8 +27,7 @@ class MetaPivotController extends Controller
         $user = $request->user();
 
         return response()->json([
-            'versions' => MetaPivot::with('creator:id,name')->where('meta_id', $meta->id)
-                ->where(fn ($q) => $q->where('is_shared', true)->orWhere('created_by', $user->id))
+            'versions' => MetaPivot::with('creator:id,name')->where('meta_id', $meta->id)->seenBy($user)
                 ->orderBy('name')->orderBy('id')->get()->map(fn (MetaPivot $pivot) => $this->shown($pivot, $meta, $user)),
             'can_default' => Access::designs($user, $meta),
         ]);
@@ -38,7 +38,7 @@ class MetaPivotController extends Controller
     {
         Access::requireRecords($request->user(), $meta);
 
-        return $this->save($request, $meta, new MetaPivot(['meta_id' => $meta->id, 'created_by' => $request->user()->id]))->setStatusCode(201);
+        return $this->save($request, $meta, new MetaPivot(['meta_id' => $meta->id, 'created_by' => $request->user()->id, 'company_id' => CustomerSchema::current()?->id]))->setStatusCode(201);
     }
 
     /** PUT /metas/{meta}/pivots/{pivot}: any of what POST takes */
@@ -81,7 +81,7 @@ class MetaPivotController extends Controller
         }
         DB::transaction(function () use ($pivot, $meta) {
             if ($pivot->is_default) {
-                MetaPivot::where('meta_id', $meta->id)->where('is_default', true)->whereKeyNot($pivot->id ?? 0)->update(['is_default' => false]);
+                MetaPivot::where('meta_id', $meta->id)->where('is_default', true)->where(fn ($q) => $q->whereNull('company_id')->orWhere('company_id', $pivot->company_id))->whereKeyNot($pivot->id ?? 0)->update(['is_default' => false]);
             }
             $pivot->save();
         });
@@ -93,13 +93,8 @@ class MetaPivotController extends Controller
     {
         Access::requireRecords($request->user(), $meta);
         $user = $request->user();
-        abort_unless($pivot->meta_id === $meta->id && ($pivot->is_shared || $pivot->created_by === $user->id), 404);
-        abort_unless($this->mayChange($pivot, $meta, $user), 403, __('Only the person who made this pivot version or a designer can change it.'));
-    }
-
-    private function mayChange(MetaPivot $pivot, Meta $meta, User $user): bool
-    {
-        return $pivot->created_by === $user->id || ($pivot->is_shared && Access::designs($user, $meta));
+        abort_unless(MetaPivot::where('meta_id', $meta->id)->seenBy($user)->whereKey($pivot->id)->exists(), 404);
+        abort_unless($pivot->isChangedBy($user, $meta), 403, __('Only the person who made this pivot version or a designer can change it.'));
     }
 
     /** @return array{id: int, name: string, layout: array<string, mixed>, is_shared: bool, is_default: bool, by: ?string, can_edit: bool} */
@@ -110,7 +105,7 @@ class MetaPivotController extends Controller
             'is_shared' => (bool) $pivot->is_shared, 'is_default' => (bool) $pivot->is_default,
             // Whose it is, when it isn't this person's own.
             'by' => $pivot->created_by === $user->id ? null : $pivot->creator?->name,
-            'can_edit' => $this->mayChange($pivot, $meta, $user),
+            'can_edit' => $pivot->isChangedBy($user, $meta),
         ];
     }
 }

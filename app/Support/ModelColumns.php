@@ -34,11 +34,19 @@ class ModelColumns
     /** @return list<string> the columns of this table the server fills in; none when no model made it */
     public static function of(string $table): array
     {
-        app()->scopedIf('model.columns', fn () => MetaStructure::get(['table_name', 'columns'])
-            ->mapWithKeys(fn (MetaStructure $s) => [strtolower($s->table_name) => array_keys(array_filter($s->columns ?? [], fn (array $c) => $c['own'] ?? false))])
-            ->filter()->all());
+        return self::made()[strtolower($table)]['columns'] ?? [];
+    }
 
-        return app('model.columns')[strtolower($table)] ?? [];
+    /** @return array<string, array{columns: list<string>, shared: bool}> by table, those with such columns */
+    private static function made(): array
+    {
+        app()->scopedIf('model.columns', fn () => MetaStructure::get(['table_name', 'columns', 'is_shared'])
+            ->mapWithKeys(fn (MetaStructure $s) => [strtolower($s->table_name) => [
+                'columns' => array_keys(array_filter($s->columns ?? [], fn (array $c) => $c['own'] ?? false)),
+                'shared' => $s->is_shared,
+            ]])->filter(fn (array $made) => (bool) $made['columns'])->all());
+
+        return app('model.columns');
     }
 
     /** Read again after a table is made or changed. */
@@ -54,7 +62,8 @@ class ModelColumns
 
     /**
      * Keeps a query on a model's table to the current company's records, and to those of no company
-     * (made before the table had the column). Any other table is left as it is.
+     * (made before the table had the column). Any other table is left as it is, and so is one whose
+     * model shows every company all records (MetaStructure::is_shared).
      *
      * @template T of Builder
      *
@@ -63,7 +72,7 @@ class ModelColumns
      */
     public static function forCompany(Builder $query, string $table): Builder
     {
-        if (self::byCompany($table)) {
+        if (self::byCompany($table) && ! self::made()[strtolower($table)]['shared']) {
             $company = CustomerSchema::current()?->id;
             $query->where(fn ($q) => $q->whereNull('company_id')->when($company, fn ($q) => $q->orWhere('company_id', $company)));
         }

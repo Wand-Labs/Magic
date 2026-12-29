@@ -388,7 +388,8 @@ CREATE TABLE "meta_pivots" (
     "is_default" boolean NOT NULL DEFAULT false,
     "created_by" bigint,
     "created_at" timestamp(0) without time zone,
-    "updated_at" timestamp(0) without time zone
+    "updated_at" timestamp(0) without time zone,
+    "company_id" bigint
 )
 -- @@
 CREATE TABLE "meta_process_behaviour" (
@@ -438,6 +439,18 @@ CREATE TABLE "meta_record_map" (
     "updated_at" timestamp(0) without time zone
 )
 -- @@
+CREATE TABLE "meta_saved_views" (
+    "id" bigserial,
+    "meta_id" bigint NOT NULL,
+    "name" character varying(100) NOT NULL,
+    "config" json NOT NULL,
+    "is_shared" boolean NOT NULL DEFAULT false,
+    "company_id" bigint,
+    "created_by" bigint,
+    "created_at" timestamp(0) without time zone,
+    "updated_at" timestamp(0) without time zone
+)
+-- @@
 CREATE TABLE "meta_schedules" (
     "id" bigserial,
     "schedule_id" bigint NOT NULL,
@@ -475,7 +488,8 @@ CREATE TABLE "meta_structures" (
     "applied_at" timestamp(0) without time zone,
     "applied_by" bigint,
     "created_at" timestamp(0) without time zone,
-    "updated_at" timestamp(0) without time zone
+    "updated_at" timestamp(0) without time zone,
+    "is_shared" boolean NOT NULL DEFAULT false
 )
 -- @@
 CREATE TABLE "meta_styles" (
@@ -902,6 +916,8 @@ ALTER TABLE "meta_record_map" ADD CONSTRAINT "meta_record_map_pkey" PRIMARY KEY 
 -- @@
 ALTER TABLE "meta_record_map" ADD CONSTRAINT "meta_record_map_src_param_id_src_record_id_trg_record_id_unique" UNIQUE (src_param_id, src_record_id, trg_record_id)
 -- @@
+ALTER TABLE "meta_saved_views" ADD CONSTRAINT "meta_saved_views_pkey" PRIMARY KEY (id)
+-- @@
 ALTER TABLE "meta_schedules" ADD CONSTRAINT "meta_schedules_pkey" PRIMARY KEY (id)
 -- @@
 ALTER TABLE "meta_script_map" ADD CONSTRAINT "meta_script_map_pkey" PRIMARY KEY (meta_id, event)
@@ -1169,6 +1185,8 @@ ALTER TABLE "meta_query_map" ADD CONSTRAINT "meta_query_map_query_id_foreign" FO
 ALTER TABLE "meta_record_map" ADD CONSTRAINT "meta_record_map_src_meta_id_foreign" FOREIGN KEY (src_meta_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
 ALTER TABLE "meta_record_map" ADD CONSTRAINT "meta_record_map_trg_meta_id_foreign" FOREIGN KEY (trg_meta_id) REFERENCES metas(id) ON DELETE CASCADE
+-- @@
+ALTER TABLE "meta_saved_views" ADD CONSTRAINT "meta_saved_views_meta_id_foreign" FOREIGN KEY (meta_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
 ALTER TABLE "meta_schedules" ADD CONSTRAINT "meta_schedules_process_id_foreign" FOREIGN KEY (process_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
@@ -1444,3 +1462,5 @@ INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_105253_creat
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_105903_let_buttons_connect_records', 1)
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_111016_create_meta_pivots_table', 1)
+-- @@
+INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_113047_let_people_keep_their_own_views', 1)

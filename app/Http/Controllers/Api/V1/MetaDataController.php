@@ -80,7 +80,7 @@ class MetaDataController extends Controller
         'roles', 'user_roles', 'meta_permissions', 'wfm_status_permissions', 'user_notifications',
         'wfm_status', 'wfm_transition', 'wfm_status_log', 'widgets', 'schedules', 'meta_schedules', 'autonumbers',
         'meta_process_workflow', 'meta_process_transition', 'meta_process_behaviour', 'meta_versions', 'meta_structures',
-        'meta_meta_map', 'meta_notification_map',
+        'meta_meta_map', 'meta_notification_map', 'meta_pivots', 'meta_saved_views',
     ];
 
     /** Filled in by the integrations (IntegrationTables, Banks) and connector fields (Connections): metas only read them. */
