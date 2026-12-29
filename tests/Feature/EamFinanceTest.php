@@ -97,6 +97,40 @@ class EamFinanceTest extends TestCase
         $this->assertEquals(['6100' => ['debit' => 450000.0, 'credit' => 0.0], '1590' => ['debit' => 0.0, 'credit' => 450000.0]], $this->journal($txn));
     }
 
+    public function test_a_depreciation_run_posts_one_month_for_each_asset_as_previewed(): void
+    {
+        DB::table('eam_assets')->where('name', 'Forklift')->update([
+            'capitalized_on' => '2098-01-15', 'useful_life_years' => 5, 'salvage_value' => 0,
+            'capitalized_cost' => 4900000, 'accumulated_depreciation' => 0, 'revaluation_amount' => 0, 'accumulated_impairment' => 0,
+        ]);
+        $metaId = fn (string $code) => Meta::where('code', $code)->value('id');
+        $preview = fn () => collect($this->getJson("/api/metas/{$metaId('eam_depreciation_preview')}/data?per_page=100&filter[period]=2099-02")->assertOk()->json('data'))->keyBy('name');
+
+        // From January 15, 2098 to February 1, 2099 is 12 full months: 48 of the 60 are left.
+        $this->assertSame(48, $preview()['Forklift']['months_left']);
+        $this->assertEqualsWithDelta(102083.33, (float) $preview()['Forklift']['amount'], 0.001);
+
+        $assets = $preview()->count();
+        $this->postJson("/api/metas/{$metaId('eam_run_depreciation')}/run", ['params' => ['period' => '2099-02']])->assertOk();
+
+        $posted = DB::table('eam_asset_transactions')->where('txn_type', 'depreciation')->where('period', '2099-02')->get();
+        $this->assertCount($assets, $posted);
+        $forklift = $posted->firstWhere('asset_id', $this->asset('Forklift')->id);
+        $this->assertSame('posted', $forklift->status);
+        $this->assertSame('2099-02-28', $forklift->txn_date);
+        $this->assertSame('DEPR-2099-02-'.str_pad((string) $forklift->asset_id, 5, '0', STR_PAD_LEFT), $forklift->txn_no);
+        $this->assertEqualsWithDelta(4900000 - 102083.33, (float) $this->asset('Forklift')->carrying_amount, 0.001);
+        $this->assertCount(0, $preview());
+    }
+
+    public function test_the_monthly_run_is_for_the_month_before(): void
+    {
+        $this->travelTo('2099-03-31');
+
+        $this->getJson('/api/metas/'.Meta::where('code', 'eam_depreciation_period')->value('id').'/data')
+            ->assertOk()->assertJsonPath('data.0.period', '2099-02');
+    }
+
     public function test_a_revaluation_first_reverses_an_impairment_then_goes_to_the_surplus(): void
     {
         $compressor = $this->asset('Air compressor');

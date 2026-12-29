@@ -312,8 +312,8 @@ class ChartQuery
         $col = $f['column'];
         match ($f['op']) {
             'contains' => $query->where($col, DbDialect::like(), '%'.$f['value'].'%'),
-            'empty' => $query->where(fn ($q) => $q->whereNull($col)->orWhere($col, '')),
-            'not_empty' => $query->whereNotNull($col)->where($col, '!=', ''),
+            'empty' => $query->where(fn ($q) => $q->whereNull($col)->orWhere(DbDialect::text($col), '')),
+            'not_empty' => $query->whereNotNull($col)->where(DbDialect::text($col), '!=', ''),
             default => $f['value'] === null ? ($f['op'] === '!=' ? $query->whereNotNull($col) : $query->whereNull($col)) : $query->where($col, $f['op'], $f['value']),
         };
     }

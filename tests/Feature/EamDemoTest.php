@@ -140,6 +140,16 @@ class EamDemoTest extends TestCase
         $this->assertEqualsCanonicalizing(['Oil and filter change', 'Filter and separator', 'Battery and mast check'], $titles);
     }
 
+    public function test_advancing_a_pm_plan_moves_it_one_interval_past_today(): void
+    {
+        $plan = \DB::table('eam_pm_plans')->where('next_due', '<', now()->toDateString())->first();
+
+        $this->postJson('/api/metas/'.$this->metaId('eam_advance_pm').'/run', ['params' => ['pm_plan_id' => $plan->id]])
+            ->assertOk()->assertJsonPath('affected', 1);
+
+        $this->assertSame(now()->addDays($plan->interval_days)->toDateString(), \DB::table('eam_pm_plans')->where('id', $plan->id)->value('next_due'));
+    }
+
     public function test_completing_a_work_order_closes_it_and_puts_the_asset_back_in_service(): void
     {
         $truck = $this->assetId('Delivery truck 2');

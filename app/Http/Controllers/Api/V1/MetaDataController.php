@@ -116,7 +116,7 @@ class MetaDataController extends Controller
         $tree = $parent !== null && $request->has('parent') ? clone $query : null;
         if ($tree) {
             $under = (string) $request->query('parent', '');
-            $under === '' ? $query->where(fn ($q) => $q->whereNull($parent)->orWhere($parent, '')) : $query->where($parent, $under);
+            $under === '' ? $query->where(fn ($q) => $q->whereNull($parent)->orWhere(DbDialect::text($parent), '')) : $query->where($parent, $under);
         }
         // A grid's footer: its columns' json_config.aggregate over every matching row, not just this page.
         $footer = $this->totals($tree ?? $query, $source);
@@ -1239,7 +1239,7 @@ class MetaDataController extends Controller
         if (MetaSettings::typeCode($meta->type_id) !== 'map' || ! is_string($location) || ! in_array($location, $columns, true)) {
             return;
         }
-        $query->whereNotNull($location)->where($location, '<>', '');
+        $query->whereNotNull($location)->where(DbDialect::text($location), '<>', '');
     }
 
     /** Keeps records overlapping [from, to). One with no end is treated as ending when it starts. */

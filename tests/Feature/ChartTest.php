@@ -59,6 +59,17 @@ class ChartTest extends TestCase
             ->assertJsonPath('rows.0.values.m0', 10180000);
     }
 
+    public function test_empty_filters_work_on_date_columns(): void
+    {
+        DB::table('proc_purchase_orders')->orderBy('id')->limit(1)->update(['expected_date' => null]);
+        $count = fn (string $op) => $this->preview('proc_chart_spend_by_week', [
+            'type' => 'kpi', 'measures' => [['agg' => 'count']], 'filters' => [['column' => 'expected_date', 'op' => $op]],
+        ])->assertOk()->json('kpi.value');
+
+        $this->assertEquals(DB::table('proc_purchase_orders')->whereNull('expected_date')->count(), $count('empty'));
+        $this->assertEquals(DB::table('proc_purchase_orders')->whereNotNull('expected_date')->count(), $count('not_empty'));
+    }
+
     public function test_buckets_dates_and_applies_filters(): void
     {
         $this->preview('proc_chart_spend_by_week', ['type' => 'line', 'x' => 'order_date', 'bucket' => 'month', 'measures' => [['agg' => 'count']]])

@@ -91,7 +91,7 @@ class RecordScopeTest extends TestCase
 
     public function test_a_get_meta_cannot_be_told_who_the_user_is(): void
     {
-        $get = Meta::create(['code' => 'my_get', 'name' => 'My get', 'type_id' => MetaType::where('code', 'get')->value('id'), 'query_string' => 'SELECT :user_id AS who', 'is_active' => true, 'is_open' => true]);
+        $get = Meta::create(['code' => 'my_get', 'name' => 'My get', 'type_id' => MetaType::where('code', 'get')->value('id'), 'query_string' => 'SELECT CAST(:user_id AS bigint) AS who', 'is_active' => true, 'is_open' => true]);
 
         $this->getJson("/api/metas/{$get->id}/fill?params[user_id]={$this->other->id}")->assertOk()->assertJsonPath('who', $this->me->id);
     }
