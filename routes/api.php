@@ -50,6 +50,7 @@ use App\Http\Controllers\Api\V1\RoleWorkspaceController;
 use App\Http\Controllers\Api\V1\ScheduleController;
 use App\Http\Controllers\Api\V1\ScreenController;
 use App\Http\Controllers\Api\V1\ScriptRunController;
+use App\Http\Controllers\Api\V1\ServiceActionController;
 use App\Http\Controllers\Api\V1\SessionValueController;
 use App\Http\Controllers\Api\V1\SiteController;
 use App\Http\Controllers\Api\V1\SiteDeskController;
@@ -78,12 +79,10 @@ Route::post('/auth/google/exchange', [GoogleAuthController::class, 'exchange'])-
 // Attached files: public ones open for anyone, the rest check the token (ContentController).
 Route::get('/contents/{content}', [ContentController::class, 'show'])->whereNumber('content')->middleware('throttle:120,1');
 
-
 // Profile pictures: an <img> sends no token, so open to anyone with the (random) name.
 Route::get('/avatars/{file}', [AvatarController::class, 'show'])->middleware('throttle:300,1');
 // Apps' pictures, the same way.
 Route::get('/app-images/{file}', [AppImageController::class, 'show'])->middleware('throttle:300,1');
-
 
 // Signed in, inside a customer or not yet: the profile and leaving.
 Route::middleware(['auth:sanctum', 'customer:optional'])->group(function () {
@@ -222,6 +221,10 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
         Route::put('/actions/{action}', [MetaActionController::class, 'update']);
         Route::delete('/actions/{action}', [MetaActionController::class, 'destroy']);
     });
+
+    // What a grid's service buttons can do (ServiceActions).
+    Route::get('/service-actions', [ServiceActionController::class, 'index']);
+    Route::post('/metas/{meta}/service/{action}', [ServiceActionController::class, 'run']);
 
     // Workflows: the designer's statuses and transitions, and moving records through them.
     Route::middleware('meta.version')->group(function () {

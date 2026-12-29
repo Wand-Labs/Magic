@@ -1,12 +1,13 @@
 <?php
 
-use App\Support\AppFiles;
-use App\Support\CodeFiles;
 use App\Models\Customer;
 use App\Models\CustomerUser;
 use App\Models\Role;
 use App\Models\Schedule as ScheduleModel;
 use App\Models\User;
+use App\Support\AppFiles;
+use App\Support\Banks;
+use App\Support\CodeFiles;
 use App\Support\Contents;
 use App\Support\CoreStructure;
 use App\Support\Customers;
@@ -202,3 +203,11 @@ Artisan::command('metas:import {--path=metas} {--dry-run}', function () {
         $this->line($line);
     }
 })->purpose('Load metas, queries and scripts from files');
+
+/** Reads the bank statements and matches incoming money (App\Support\Banks, BankMatcher). */
+Artisan::command('bank:read', function () {
+    $counts = Banks::readAll();
+    $this->info("{$counts['accounts']} accounts read, {$counts['lines']} new lines, {$counts['matched']} matched, {$counts['failed']} failed.");
+})->purpose('Read bank statements and match payments');
+
+Schedule::command('customers:each bank:read')->dailyAt('06:00')->timezone(Banks::TIMEZONE)->withoutOverlapping()->onOneServer();

@@ -70,7 +70,8 @@ class ParamRules
                     break;
                 default:
                     $rule[] = 'string';
-                    $rule[] = 'max:255';
+                    // A key can be long, and is stored in a text column.
+                    $rule[] = $param->render_type === SecretFields::RENDER_TYPE ? 'max:10000' : 'max:255';
             }
 
             if (in_array($param->data_type, ['integer', 'decimal'], true)) {

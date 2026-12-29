@@ -12,6 +12,7 @@ use App\Support\Autonumber;
 use App\Support\Builders;
 use App\Support\MetaVersions;
 use App\Support\PageLayout;
+use App\Support\ServiceActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -319,7 +320,8 @@ class StructureController extends Controller
             abort_if($getId && ! Meta::whereKey($getId)->exists(), 422, __('The button ":label" uses a get that no longer exists.', ['label' => $label]));
             $config = $a['json_config'] ?? null;
             abort_unless($config === null || is_array($config), 422, __('Settings must be an object.'));
-            Builders::checkAction(request()->user(), ['action' => $kind, 'form_meta_id' => $formId, 'get_meta_id' => $getId]);
+            abort_if($kind === 'service' && ! isset(ServiceActions::OPERATIONS[$config['service'] ?? '']), 422, __('Choose what the button ":label" does.', ['label' => $label]));
+            Builders::checkAction(request()->user(), ['action' => $kind, 'json_config' => $config, 'form_meta_id' => $formId, 'get_meta_id' => $getId]);
 
             $values = [
                 'action' => $kind,

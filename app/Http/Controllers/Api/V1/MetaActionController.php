@@ -9,6 +9,7 @@ use App\Support\Access;
 use App\Support\Builders;
 use App\Support\Criteria;
 use App\Support\GridReuse;
+use App\Support\ServiceActions;
 use App\Support\Translations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -109,6 +110,8 @@ class MetaActionController extends Controller
             'json_config.params' => ['sometimes', 'array'],
             'json_config.params.*' => ['string', 'max:255'],
             // When the button is there for a row: criteria on the row's fields (Criteria), e.g. "type_id == 1".
+            // What a service button does (ServiceActions).
+            'json_config.service' => ['sometimes', 'nullable', Rule::in(array_keys(ServiceActions::OPERATIONS))],
             'json_config.when' => ['sometimes', 'nullable', 'string', 'max:1000'],
             // Where its form opens, as a drilldown's: a modal (the default), a drawer, or full screen in place of the grid.
             'json_config.open_in' => ['sometimes', 'nullable', 'in:modal,drawer,page'],
@@ -119,6 +122,10 @@ class MetaActionController extends Controller
             Criteria::check($data['json_config']['when'] ?? null);
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['json_config.when' => $e->getMessage()]);
+        }
+
+        if (($data['action'] ?? null) === 'service' && empty($data['json_config']['service'])) {
+            throw ValidationException::withMessages(['json_config.service' => __('Choose what this button does.')]);
         }
 
         // A consolidate button always works on picked rows.

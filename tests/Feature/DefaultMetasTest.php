@@ -32,7 +32,7 @@ class DefaultMetasTest extends TestCase
         }
 
         // The apps' menus point at the screens installed here, not at the ids of the database the file came from.
-        $screenIds = DB::table('metas')->where('code', 'like', 'screen_%')->pluck('id')->all();
+        $screenIds = DB::table('metas')->whereIn('code', array_column(array_column($package['metas'], 'meta'), 'code'))->pluck('id')->all();
         // An app's menu items are its params, each opening a screen (ref_meta_id).
         $appIds = Meta::whereIn('code', config('customers.default_apps'))->pluck('id');
         $menuIds = DB::table('meta_params')->whereIn('main_meta_id', $appIds)->whereNotNull('ref_meta_id')->pluck('ref_meta_id')->map(fn ($id) => (int) $id)->all();

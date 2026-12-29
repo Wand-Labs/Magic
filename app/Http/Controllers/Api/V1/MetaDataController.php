@@ -19,13 +19,17 @@ use App\Support\FilterLookups;
 use App\Support\Formula;
 use App\Support\GeneralLedger;
 use App\Support\GridReuse;
+use App\Support\Integrations\Integrations;
+use App\Support\IntegrationTables;
 use App\Support\MetaSettings;
 use App\Support\NamedSql;
 use App\Support\Notifier;
 use App\Support\ParamRules;
 use App\Support\ProcessFlow;
 use App\Support\QueryDesign;
+use App\Support\RecordChecks;
 use App\Support\RecordLog;
+use App\Support\SecretFields;
 use App\Support\SessionValues;
 use App\Support\Xlsx;
 use Illuminate\Database\Query\Builder;
@@ -74,6 +78,9 @@ class MetaDataController extends Controller
         'meta_process_workflow', 'meta_process_transition', 'meta_process_behaviour', 'meta_versions', 'meta_structures',
         'meta_meta_map', 'meta_notification_map',
     ];
+
+    /** Filled in by the integrations (IntegrationTables, Banks): metas only read them. */
+    public const READ_ONLY_TABLES = ['integrations', 'bank_transactions'];
 
     /** Meta types that read records. A report prints one record, with its details' lines. */
     private const DATA_TYPES = ['datagrid', 'form', 'calendar', 'gantt', 'statement', 'report', 'map'];
@@ -168,7 +175,9 @@ class MetaDataController extends Controller
         $origin = GridReuse::origin($meta);
         $params = Contents::params($meta, true)->merge($origin === $meta ? [] : Contents::params($origin, true))->unique('field_path')->values();
 
-        return Contents::attach($origin->table_name, $params, $rows, $key);
+        $fields = $origin === $meta ? MetaParam::where('main_meta_id', $meta->id)->get() : GridReuse::params($meta);
+
+        return Contents::attach($origin->table_name, $params, SecretFields::hide($fields, $origin->table_name, $rows), $key);
     }
 
     /** A facet lists up to this many values, the most common first. */
@@ -355,7 +364,7 @@ class MetaDataController extends Controller
         abort_if($rows->count() > self::EXPORT_ROWS, 422, 'More than '.number_format(self::EXPORT_ROWS).' records match. Narrow the filters and export again.');
 
         $columns = $source['params']
-            ->filter(fn (MetaParam $p) => $p->is_show && ! $p->is_primary && ! in_array($p->data_type, ['detail', 'subgrid', 'signature'], true) && in_array($p->field_path, $source['columns'], true))
+            ->filter(fn (MetaParam $p) => $p->is_show && ! $p->is_primary && $p->render_type !== SecretFields::RENDER_TYPE && ! in_array($p->data_type, ['detail', 'subgrid', 'signature'], true) && in_array($p->field_path, $source['columns'], true))
             ->values();
 
         // A workflow's statuses read as their names; a grid that doesn't list status_id gets it last.
@@ -989,7 +998,8 @@ class MetaDataController extends Controller
     /** A record with all its lines, as plain arrays, for the change log. */
     private function tree(array $source, array $details, int $id): array
     {
-        return json_decode(json_encode($this->withDetails($this->find($source, $id), $details, $id)), true);
+        // The record log keeps no secrets, not even encrypted.
+        return json_decode(json_encode(SecretFields::hide($source['params'], $source['table'], [$this->withDetails($this->find($source, $id), $details, $id)])[0]), true);
     }
 
     private function find(array $source, int $id): object
@@ -1032,6 +1042,7 @@ class MetaDataController extends Controller
                 abort_if(in_array($child->id, $parents, true), 422, __('The detail ":field" uses a form that is already above it.', ['field' => $param->field_path]));
                 abort_if(count($parents) > self::DETAIL_DEPTH, 422, 'Lines can have lines only '.self::DETAIL_DEPTH.' levels deep.');
                 $source = $this->source($child, true);
+                abort_if(Integrations::ofTable($source['table']) !== null, 422, __('A connection to a service is changed in its own form, not in lines.'));
                 abort_unless(Schema::hasColumn($source['table'], $fk), 422, __('The detail ":field" points at a column that does not exist.', ['field' => $param->field_path]));
                 $amount = $param->json_config['amount'] ?? null;
 
@@ -1301,6 +1312,11 @@ class MetaDataController extends Controller
         abort_if($sql !== '' && $table === '', 422, 'This meta reads from a query, so it can only be changed through a form with a table.');
         abort_if($table === '', 422, 'This meta has no database table set.');
         abort_if(in_array(strtolower($table), self::BLOCKED_TABLES, true), 422, 'This table cannot be used by a meta.');
+        abort_if($forWrite && in_array(strtolower($table), self::READ_ONLY_TABLES, true), 422, __('These records are kept by the system and can only be read.'));
+        // Whoever may change a connection could point it, and the secrets it sends, somewhere else.
+        if (str_starts_with(strtolower($table), IntegrationTables::PREFIX)) {
+            Access::requireAdmin(request()->user());
+        }
         abort_unless(Schema::hasTable($table), 422, __('The table ":table" does not exist.', ['table' => $table]));
 
         $existing = Schema::getColumnListing($table);
@@ -1378,6 +1394,8 @@ class MetaDataController extends Controller
 
         $data = array_intersect_key($valid, array_flip($source['columns']));
         $this->checkOptions($source['params'], $data);
+        $data = RecordChecks::run($source['table'], SecretFields::changed($source['params'], $source['table'], $data), $id);
+        $data = SecretFields::encrypted($source['params'], $source['table'], $data);
 
         $lines = $this->checkLines($details, $valid);
 
