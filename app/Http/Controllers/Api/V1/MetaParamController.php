@@ -15,6 +15,7 @@ use App\Support\Formula;
 use App\Support\GridReuse;
 use App\Support\ModelColumns;
 use App\Support\QuickColumns;
+use App\Support\SecretFields;
 use App\Support\Translations;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -182,6 +183,7 @@ class MetaParamController extends Controller
             'value_field' => ['nullable', 'string', 'max:255'],
             'is_label' => ['sometimes', 'boolean'],
             'is_parent' => ['sometimes', 'boolean'],
+            'config' => ['nullable', 'string', 'max:191', 'regex:/^[A-Za-z0-9_.-]+$/'],
         ]);
 
         // A row can't point at itself as its parent, and no row can be placed under its own descendant.
@@ -189,6 +191,12 @@ class MetaParamController extends Controller
             if ((int) $data['parent_id'] === $current->id || $this->isDescendant((int) $data['parent_id'], $current->id)) {
                 abort(422, 'A row cannot be moved under itself or one of its children.');
             }
+        }
+
+        // Only a form without a table keeps settings, and they are read by scripts: never a password.
+        if (filled($data['config'] ?? null)) {
+            abort_unless($owner->type?->code === 'form' && blank($owner->table_name), 422, __('Only the fields of a form with no table can keep a setting.'));
+            abort_if(($data['render_type'] ?? $current?->render_type) === SecretFields::RENDER_TYPE, 422, __('A secret field cannot keep a setting: scripts can read settings.'));
         }
 
         // What lays a form out: sections, tabs… Only a form or model draws them.

@@ -366,7 +366,8 @@ CREATE TABLE "meta_params" (
     "is_parent" boolean NOT NULL DEFAULT false,
     "group_type" character varying(20),
     "position" character varying(20),
-    "description" text
+    "description" text,
+    "config" character varying(191)
 )
 -- @@
 CREATE TABLE "meta_permissions" (
@@ -1464,3 +1465,5 @@ INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_105903_let_b
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_111016_create_meta_pivots_table', 1)
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_113047_let_people_keep_their_own_views', 1)
+-- @@
+INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_125934_add_config_to_meta_params', 1)

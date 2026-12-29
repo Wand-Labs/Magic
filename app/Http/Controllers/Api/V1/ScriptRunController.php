@@ -6,9 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Meta;
 use App\Support\Access;
 use App\Support\StageQuery;
+use App\Support\UserSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\Schema;
  * this user may open it.
  *
  * GET /run/config: what getConfig(code) reads. Every setting in the config tables, code => value,
- * for the signed-in user: their own value, else the value for everyone; a pick gives its value.
+ * for the signed-in user: their own value, else their company's, else everyone's; a pick gives its value.
  */
 class ScriptRunController extends Controller
 {
@@ -88,19 +88,7 @@ class ScriptRunController extends Controller
         if (! Schema::hasTable('config') || ! $request->user()) {
             return response()->json((object) []);
         }
-        $rows = DB::table('config as c')
-            ->join('config_user_value as u', 'u.config_id', '=', 'c.id')
-            ->leftJoin('config_value as v', fn ($join) => $join->on('v.id', '=', 'u.config_value_id')->on('v.config_id', '=', 'c.id'))
-            ->where(fn ($q) => $q->whereNull('u.user_id')->orWhere('u.user_id', $request->user()->id))
-            // Everyone's value first, so the person's own, read after it, wins.
-            ->orderByRaw('CASE WHEN u.user_id IS NULL THEN 0 ELSE 1 END')->orderBy('u.id')
-            ->get(['c.code', 'u.value', 'v.value as picked']);
 
-        $values = [];
-        foreach ($rows as $row) {
-            $values[$row->code] = $row->picked ?? $row->value;
-        }
-
-        return response()->json((object) $values);
+        return response()->json((object) UserSettings::values($request->user()));
     }
 }

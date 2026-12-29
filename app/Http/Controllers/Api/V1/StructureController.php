@@ -45,7 +45,7 @@ class StructureController extends Controller
         'field_path', 'param_name', 'column_path', 'label_name', 'description', 'data_type', 'data_mask', 'render_type', 'icon_cls',
         'ref_meta_id', 'is_primary', 'is_show', 'is_required', 'is_criteria', 'is_unique', 'is_select', 'is_label',
         'default_value', 'min_value', 'max_value', 'column_width', 'group_type', 'json_config', 'display_field', 'value_field',
-        'expression_string', 'is_parent', 'is_mandatory_criteria',
+        'expression_string', 'is_parent', 'is_mandatory_criteria', 'config',
     ];
 
     private const BOOLEANS = ['is_primary', 'is_show', 'is_required', 'is_criteria', 'is_unique', 'is_select', 'is_label', 'is_parent', 'is_mandatory_criteria'];

@@ -34,6 +34,7 @@ use App\Support\RecordChecks;
 use App\Support\RecordLog;
 use App\Support\SecretFields;
 use App\Support\SessionValues;
+use App\Support\UserSettings;
 use App\Support\Xlsx;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
@@ -852,6 +853,9 @@ class MetaDataController extends Controller
     public function show(Request $request, Meta $meta, string $id): JsonResponse
     {
         Access::requireRecords($request->user(), $meta);
+        if ($settings = UserSettings::params($meta)) {
+            return $this->settings($request, $meta, $settings);
+        }
         $id = (int) $id;
         $this->requireOwnRecord($request, $meta, $id);
         $source = $this->source($meta, true);
@@ -860,6 +864,19 @@ class MetaDataController extends Controller
         abort_if(! $row, 404, 'Record not found.');
 
         return response()->json($this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0]);
+    }
+
+    /** A settings form's values (UserSettings), whatever record id is asked for; $save keeps the ones sent first. */
+    private function settings(Request $request, Meta $meta, Collection $params, bool $save = false): JsonResponse
+    {
+        abort_unless($request->user() !== null, 401, 'Unauthenticated.');
+        if ($save) {
+            $data = $request->validate(ParamRules::for($params, 'config_user_value', 'id', unique: false));
+            $this->checkOptions($params, $data);
+            UserSettings::save($meta, $params, $data, $request->user());
+        }
+
+        return response()->json((object) UserSettings::shown($meta, $params, $request->user()));
     }
 
     /**
@@ -878,6 +895,9 @@ class MetaDataController extends Controller
     public function store(Request $request, Meta $meta): JsonResponse
     {
         Access::require($request->user(), $meta, 'create');
+        if ($settings = UserSettings::params($meta)) {
+            return $this->settings($request, $meta, $settings, true);
+        }
         $this->requireWritable($meta);
         $source = $this->source($meta, true);
         $all = $this->details($meta);
@@ -1013,6 +1033,9 @@ class MetaDataController extends Controller
     public function update(Request $request, Meta $meta, string $id): JsonResponse
     {
         Access::require($request->user(), $meta, 'edit');
+        if ($settings = UserSettings::params($meta)) {
+            return $this->settings($request, $meta, $settings, true);
+        }
         $this->requireWritable($meta);
         $id = (int) $id;
         $this->requireOwnRecord($request, $meta, $id);

@@ -768,5 +768,9 @@
     "This view is too big to keep.": "Энэ харагдац хадгалахад хэт том байна.",
     "Only the person who made this view or a designer can change it.": "Энэ харагдацыг зөвхөн үүсгэсэн хүн эсвэл загварчлагч өөрчилнө.",
     "Only the owner of the platform can show companies each other's records.": "Компаниудад бие биеийнхээ бичлэгийг зөвхөн платформын эзэн харуулж чадна.",
-    "Apply the table to the database first: it doesn't keep each record's company yet.": "Эхлээд хүснэгтийг өгөгдлийн санд хэрэгжүүлнэ үү: бичлэг бүрийн компанийг хараахан хадгалдаггүй."
+    "Apply the table to the database first: it doesn't keep each record's company yet.": "Эхлээд хүснэгтийг өгөгдлийн санд хэрэгжүүлнэ үү: бичлэг бүрийн компанийг хараахан хадгалдаггүй.",
+    "Open a company first to change its settings.": "Тохиргоог өөрчлөхийн тулд эхлээд компани нээнэ үү.",
+    "This field has no setting to be kept in.": "Энэ талбарт хадгалах тохиргоо заагаагүй байна.",
+    "Only the fields of a form with no table can keep a setting.": "Зөвхөн хүснэгтгүй формын талбар тохиргоо хадгална.",
+    "A secret field cannot keep a setting: scripts can read settings.": "Нууц талбар тохиргоо хадгалж болохгүй: скрипт тохиргоог уншдаг."
 }

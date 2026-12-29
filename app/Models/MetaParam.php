@@ -28,7 +28,8 @@ use Illuminate\Support\Collection;
  * shows its display_field (by default the looked-up meta's is_label field, else name).
  * is_label marks the field that names a meta's records; is_parent the field holding the id of
  * a record's parent in the same table, so a grid shows them as a tree. Links to other metas inside
- * json_config live in meta_meta_map (see MetaConfig).
+ * json_config live in meta_meta_map (see MetaConfig). config is the setting a form's field keeps its
+ * value in, when the form has no table (UserSettings).
  *
  * Rows of the MetaSettings::PARAM_TYPES (a drilldown, a workspace's header fields) hold settings,
  * not fields: queries leave them out (the "fields" scope), and json_config shows them.
@@ -85,6 +86,7 @@ class MetaParam extends Model
         'value_field',
         'is_label',
         'is_parent',
+        'config',
     ];
 
     /** Links and a column's drilldown show inside json_config, as the screens read them. */
