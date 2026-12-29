@@ -25,7 +25,8 @@ use Throwable;
  * param was removed is never dropped. A structure only touches a table it made itself.
  *
  * A model meta makes its table the same way, and is its own grid and form: the first apply gives
- * it the buttons, not other metas.
+ * it the buttons, not other metas. A model that names a workflow (ref_meta_id) also gets a
+ * status_id column, and a workflow without a table takes the model's.
  */
 class Structure
 {
@@ -52,10 +53,18 @@ class Structure
             $problems = [...$problems, ...self::tableProblems($table)];
         }
 
+        $workflow = self::workflow($meta);
+        $claims = $workflow && trim((string) $workflow->table_name) === '';
+        if ($workflow && ! $claims && strtolower(trim((string) $workflow->table_name)) !== $table) {
+            $problems[] = __('The workflow ":workflow" runs the records of ":table". Choose or make another workflow for this one.', ['workflow' => $workflow->name, 'table' => $workflow->table_name]);
+        }
+
         $specs = [];
         foreach (self::params($meta) as $param) {
             $spec = self::spec($param);
-            $problem = self::paramProblem($spec, $param);
+            $problem = $workflow && $spec['name'] === 'status_id'
+                ? __('":column" is made for the workflow; remove that param.', ['column' => 'status_id'])
+                : self::paramProblem($spec, $param);
             if ($problem) {
                 $problems[] = $problem;
             } elseif (isset($specs[$spec['name']])) {
@@ -67,6 +76,7 @@ class Structure
         if (! $specs) {
             $problems[] = __('Add params first: each one becomes a column.');
         }
+        $specs += self::statusSpec($workflow);
 
         $changes = [];
         $applied = $owned?->columns ?? [];
@@ -84,6 +94,8 @@ class Structure
             } elseif (self::differs($before, $spec)) {
                 $problems = [...$problems, ...self::changeProblems($owned->table_name, $before, $spec)];
                 $changes[] = self::change('change', $spec, self::describe($before).' → '.self::describe($spec));
+            } elseif ($claims && $name === 'status_id') {
+                $changes[] = self::change('change', $spec, __('The workflow ":workflow" will run this table.', ['workflow' => $workflow->name]));
             }
         }
         foreach (array_diff_key($applied, $specs) as $name => $spec) {
@@ -105,7 +117,7 @@ class Structure
         $plan = self::plan($meta);
         abort_if($plan['problems'], 422, $plan['problems'][0] ?? '');
         $table = $plan['table'];
-        $specs = collect(self::params($meta))->map(fn (MetaParam $p) => self::spec($p))->keyBy('name')->all();
+        $specs = collect(self::params($meta))->map(fn (MetaParam $p) => self::spec($p))->keyBy('name')->all() + self::statusSpec($workflow = self::workflow($meta));
         $done = array_values(array_filter($plan['changes'], fn (array $c) => $c['kind'] !== 'keep'));
 
         if ($plan['creating']) {
@@ -128,6 +140,7 @@ class Structure
             if ($meta->isModel()) {
                 self::buttons($meta, $meta);
             }
+            self::claimWorkflow($workflow, $table);
             $screens = $makeScreens && ! $meta->isModel() ? self::screens($meta, $specs, $user) : ['grid_id' => null, 'form_id' => null];
 
             return ['changes' => $done] + $screens;
@@ -158,6 +171,7 @@ class Structure
             $applied[$spec['name']] = $spec;
         }
         $owned->update(['columns' => $applied, 'applied_at' => now(), 'applied_by' => $user?->id]);
+        self::claimWorkflow($workflow, $table);
 
         return ['changes' => $done, 'grid_id' => null, 'form_id' => null];
     }
@@ -185,6 +199,27 @@ class Structure
     private static function params(Meta $meta): array
     {
         return $meta->params()->whereNull('parent_id')->orderBy('order_number')->orderBy('id')->get()->all();
+    }
+
+    /** The workflow a model's records move through: its ref_meta_id. */
+    private static function workflow(Meta $meta): ?Meta
+    {
+        return $meta->isModel() && $meta->ref_meta_id
+            ? Meta::whereKey($meta->ref_meta_id)->whereHas('type', fn ($q) => $q->where('code', 'workflow'))->first()
+            : null;
+    }
+
+    /** @return array<string, array{name: string, label: string, type: string, length: int|null, required: bool, unique: bool}> */
+    private static function statusSpec(?Meta $workflow): array
+    {
+        return $workflow ? ['status_id' => ['name' => 'status_id', 'label' => 'Status', 'type' => 'integer', 'length' => null, 'required' => false, 'unique' => false]] : [];
+    }
+
+    private static function claimWorkflow(?Meta $workflow, string $table): void
+    {
+        if ($workflow && trim((string) $workflow->table_name) === '') {
+            $workflow->update(['table_name' => $table]);
+        }
     }
 
     /** @return list<string> why a new table cannot have this name */

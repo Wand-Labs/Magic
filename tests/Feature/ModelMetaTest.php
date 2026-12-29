@@ -79,6 +79,39 @@ class ModelMetaTest extends TestCase
         $this->assertSame(500, (int) DB::table('md_books')->where('isbn', 'a1')->value('pages'));
     }
 
+    public function test_its_records_move_through_a_workflow(): void
+    {
+        $id = $this->model->id;
+        $row = $this->postJson("/api/metas/{$id}/data", ['title' => 'Dune', 'isbn' => '1'])->assertCreated()->json('id');
+        $workflow = Meta::create(['code' => 'md_flow', 'name' => 'Flow', 'type_id' => MetaType::where('code', 'workflow')->value('id'), 'is_active' => true]);
+        $draft = $this->postJson("/api/workflows/{$workflow->id}/statuses", ['code' => 'draft', 'name' => 'Draft'])->assertCreated()->json('id');
+        $move = $this->postJson("/api/workflows/{$workflow->id}/transitions", ['prev_status_id' => null, 'next_status_id' => $draft, 'is_transition' => true])->assertCreated()->json('id');
+
+        // Chosen after the table was made: applying adds the column and gives the workflow the table.
+        $this->putJson("/api/metas/{$id}", ['ref_meta_id' => $workflow->id])->assertOk();
+        $this->getJson("/api/metas/{$id}/structure")->assertOk()->assertJsonPath('changes.0.kind', 'add')->assertJsonPath('changes.0.column', 'status_id');
+        $this->postJson("/api/metas/{$id}/structure/apply")->assertOk()->assertJsonPath('plan.changes', [])->assertJsonPath('plan.problems', []);
+        $this->assertSame('md_books', $workflow->fresh()->table_name);
+
+        $this->postJson("/api/workflows/{$workflow->id}/records/{$row}/move", ['transition_id' => $move, 'source_id' => $id])->assertOk()->assertJsonPath('status.name', 'Draft');
+        $this->getJson("/api/metas/{$id}/data")->assertOk()->assertJsonPath('data.0.status_id', $draft);
+
+        // Saving a record leaves its status alone; only a move changes it.
+        $this->putJson("/api/metas/{$id}/data/{$row}", ['title' => 'Dune 2', 'isbn' => '1', 'status_id' => null])->assertOk();
+        $this->assertSame($draft, (int) DB::table('md_books')->where('id', $row)->value('status_id'));
+        MetaParam::create(['main_meta_id' => $id, 'order_number' => 9, 'field_path' => 'status_id', 'param_name' => 'status_id', 'data_type' => 'integer', 'is_show' => true]);
+        $this->postJson("/api/metas/{$id}/structure/apply")->assertUnprocessable();
+    }
+
+    public function test_a_workflow_of_another_table_is_refused(): void
+    {
+        $workflow = Meta::create(['code' => 'md_flow', 'name' => 'Flow', 'type_id' => MetaType::where('code', 'workflow')->value('id'), 'table_name' => 'orders', 'is_active' => true]);
+        $this->model->update(['ref_meta_id' => $workflow->id]);
+
+        $this->postJson("/api/metas/{$this->model->id}/structure/apply")->assertUnprocessable();
+        $this->assertSame('orders', $workflow->fresh()->table_name);
+    }
+
     public function test_without_a_permission_nothing_can_be_read_added_or_imported(): void
     {
         $id = $this->model->id;
