@@ -37,7 +37,7 @@ class Meta extends Model
         // A form's scripts: on load, on change, before and after save, and shared variables and functions.
         'load_expression_string', 'event_expression_string', 'before_save_expression_string',
         'after_save_expression_string', 'var_fnc_expression_string',
-        ];
+    ];
 
     /**
      * Links show inside json_config, as the screens read them. A service's headers and list body
@@ -45,7 +45,7 @@ class Meta extends Model
      */
     protected $hidden = [
         'links', 'notificationLink', 'calendar', 'gridSettings', 'formSettings', 'appSettings', 'styleRules', 'settingParams',
-        ];
+    ];
 
     protected $casts = [
         'is_active' => 'boolean',
@@ -54,6 +54,15 @@ class Meta extends Model
         'is_open' => 'boolean',
         'json_config' => MetaConfig::class,
     ];
+
+    protected static function booted(): void
+    {
+        // Notifications about this workflow's statuses let go of them first. The database would do it too,
+        // but in a transaction that already changed such a row, PostgreSQL refuses the delete halfway.
+        static::deleting(fn (Meta $meta) => MetaNotificationMap::whereNotNull('status_id')
+            ->whereIn('status_id', WfmStatus::where('workflow_meta_id', $meta->id)->select('id'))
+            ->update(['status_id' => null]));
+    }
 
     public function type(): BelongsTo
     {

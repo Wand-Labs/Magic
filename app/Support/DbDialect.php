@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
@@ -63,6 +64,16 @@ class DbDialect
         $message = preg_replace('/^ERROR:\s+/', '', (string) ($e->errorInfo[2] ?? ''));
 
         return trim(preg_split('/\R(?:CONTEXT|DETAIL|HINT):/', $message)[0]);
+    }
+
+    /**
+     * $column as text, to compare with '': PostgreSQL refuses to compare a number or date with it.
+     */
+    public static function text(string $column, string $connection = 'customer'): Expression
+    {
+        $type = self::isMysql($connection) ? 'char' : 'text';
+
+        return DB::raw('CAST('.self::quote($column, $connection)." AS {$type})");
     }
 
     /** $name quoted as a table, column or schema name for $connection (`a` on MySQL, "a" on PostgreSQL). */

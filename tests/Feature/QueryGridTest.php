@@ -61,9 +61,11 @@ class QueryGridTest extends TestCase
     {
         $grid = $this->metaId('proc_orders_grid');
 
-        $this->getJson("/api/metas/{$grid}/data?filter[status_id]=".urlencode('1 OR 1=1'))
-            ->assertOk()
-            ->assertJsonPath('total', 0);
+        // Bound as one value: PostgreSQL refuses it as a number instead of running it as SQL.
+        $message = $this->getJson("/api/metas/{$grid}/data?filter[status_id]=".urlencode('1 OR 1=1'))
+            ->assertUnprocessable()
+            ->json('message');
+        $this->assertStringContainsString('"1 OR 1=1"', $message);
     }
 
     public function test_subgrid_waits_for_its_mandatory_parameter(): void

@@ -80,7 +80,7 @@ class MetaDataTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors(['request_no', 'title', 'item_id', 'quantity']);
 
         $this->postJson("/api/metas/{$form}/data", [
-            'request_no' => 'PR-2026-900', 'title' => 'Test', 'item_id' => 1, 'quantity' => 1, 'status' => 'maybe',
+            'request_no' => 'PR-2026-900', 'title' => 'Test', 'item_id' => \DB::table('proc_items')->value('id'), 'quantity' => 1, 'status' => 'maybe',
         ])->assertUnprocessable()->assertJsonValidationErrors(['status']);
     }
 

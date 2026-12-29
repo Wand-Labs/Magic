@@ -25,17 +25,18 @@ class NamedSql
      * Turns :name parameters into ? placeholders with their values in order, so a name can be
      * used more than once. Text inside '...' and casts like ::date are left alone. A name
      * without a value (or with an empty one) is bound as null, so a query can say
-     * (:status IS NULL OR status = :status).
+     * (:status IS NULL OR status = :status). A name tested with IS [NOT] NULL is cast to text, as
+     * PostgreSQL can't tell the type of a parameter that is compared with nothing else.
      *
      * @return array{0: string, 1: array, 2: string[]} the SQL, its bindings, the names used
      */
     public static function bind(string $sql, array $values): array
     {
-        return self::walk($sql, function (string $name, array &$bindings) use ($values) {
+        return self::walk($sql, function (string $name, array &$bindings, bool $isNullTest) use ($values) {
             $value = $values[$name] ?? null;
             $bindings[] = $value === '' ? null : $value;
 
-            return '?';
+            return $isNullTest ? 'CAST(? AS text)' : '?';
         });
     }
 
@@ -49,7 +50,8 @@ class NamedSql
     }
 
     /**
-     * Calls $replace for each :name outside '...' and casts, and puts in what it returns.
+     * Calls $replace for each :name outside '...' and casts, and puts in what it returns. It is
+     * given the name, the bindings so far and whether IS [NOT] NULL follows the name.
      *
      * @return array{0: string, 1: array, 2: string[]}
      */
@@ -63,10 +65,10 @@ class NamedSql
             if ($i % 2 === 1) {
                 continue;
             }
-            $parts[$i] = preg_replace_callback('/(?<![:\w]):([A-Za-z_]\w*)/', function ($m) use (&$bindings, &$names, $replace) {
+            $parts[$i] = preg_replace_callback('/(?<![:\w]):([A-Za-z_]\w*)(?=(\s+IS\s+(?:NOT\s+)?NULL\b)?)/i', function ($m) use (&$bindings, &$names, $replace) {
                 $names[] = $m[1];
 
-                return $replace($m[1], $bindings);
+                return $replace($m[1], $bindings, isset($m[2]));
             }, $part);
         }
 

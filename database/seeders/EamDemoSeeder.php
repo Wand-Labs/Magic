@@ -326,7 +326,7 @@ class EamDemoSeeder extends Seeder
             SELECT p.id AS pm_plan_id, p.asset_id, p.title, p.type, p.priority, p.technician,
                    p.task_list AS description, p.next_due, 'PM schedule' AS reported_by
             FROM eam_pm_plans p
-            WHERE p.is_active = 1 AND p.next_due <= :today
+            WHERE p.is_active = TRUE AND p.next_due <= :today
               AND NOT EXISTS (SELECT 1 FROM eam_work_orders w
                               WHERE w.pm_plan_id = p.id AND w.status NOT IN ('completed', 'cancelled'))
             ORDER BY p.next_due
@@ -345,7 +345,7 @@ class EamDemoSeeder extends Seeder
 
         $advance = $this->stageQuery('eam_advance_pm', 'Advance PM plan', 'eam_pm_plans', <<<'SQL'
             UPDATE eam_pm_plans
-            SET next_due = DATE_ADD(GREATEST(next_due, :today), INTERVAL interval_days DAY), updated_at = CURRENT_TIMESTAMP
+            SET next_due = GREATEST(next_due, CAST(:today AS date)) + interval_days, updated_at = CURRENT_TIMESTAMP
             WHERE id = :pm_plan_id
             SQL, 'Moves a PM plan’s next due date one interval past today, once its work order is raised.', [
             ['pm_plan_id', 'PM plan', 'integer', ['is_required' => true]],

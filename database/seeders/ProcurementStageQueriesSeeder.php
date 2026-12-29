@@ -31,7 +31,7 @@ class ProcurementStageQueriesSeeder extends Seeder
             'name' => 'Close overdue drafts',
             'type_id' => MetaType::where('code', 'stage_query')->value('id'),
             'table_name' => 'proc_purchase_requests',
-            'query_string' => "UPDATE proc_purchase_requests\nSET status = 'rejected', updated_at = CURRENT_TIMESTAMP\nWHERE status = 'draft' AND needed_by < COALESCE(:before, :today)",
+            'query_string' => "UPDATE proc_purchase_requests\nSET status = 'rejected', updated_at = CURRENT_TIMESTAMP\nWHERE status = 'draft' AND needed_by < CAST(COALESCE(:before, :today) AS date)",
             'description' => 'Rejects the draft requests that were needed before a date and never sent for approval.',
             'is_active' => true,
         ]);
