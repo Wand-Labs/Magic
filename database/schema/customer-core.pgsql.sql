@@ -414,6 +414,18 @@ CREATE TABLE "meta_query_map" (
     "query_id" bigint NOT NULL
 )
 -- @@
+CREATE TABLE "meta_record_map" (
+    "id" bigserial,
+    "src_meta_id" bigint NOT NULL,
+    "src_record_id" bigint NOT NULL,
+    "trg_meta_id" bigint NOT NULL,
+    "trg_record_id" bigint NOT NULL,
+    "src_param_id" bigint NOT NULL,
+    "created_by" bigint,
+    "created_at" timestamp(0) without time zone,
+    "updated_at" timestamp(0) without time zone
+)
+-- @@
 CREATE TABLE "meta_schedules" (
     "id" bigserial,
     "schedule_id" bigint NOT NULL,
@@ -872,6 +884,10 @@ ALTER TABLE "meta_process_workflow" ADD CONSTRAINT "meta_process_workflow_pkey" 
 -- @@
 ALTER TABLE "meta_query_map" ADD CONSTRAINT "meta_query_map_pkey" PRIMARY KEY (meta_id)
 -- @@
+ALTER TABLE "meta_record_map" ADD CONSTRAINT "meta_record_map_pkey" PRIMARY KEY (id)
+-- @@
+ALTER TABLE "meta_record_map" ADD CONSTRAINT "meta_record_map_src_param_id_src_record_id_trg_record_id_unique" UNIQUE (src_param_id, src_record_id, trg_record_id)
+-- @@
 ALTER TABLE "meta_schedules" ADD CONSTRAINT "meta_schedules_pkey" PRIMARY KEY (id)
 -- @@
 ALTER TABLE "meta_script_map" ADD CONSTRAINT "meta_script_map_pkey" PRIMARY KEY (meta_id, event)
@@ -1018,6 +1034,10 @@ CREATE INDEX meta_meta_map_src_meta_id_src_param_id_type_index ON meta_meta_map 
 -- @@
 CREATE INDEX meta_params_main_meta_id_parent_id_order_number_index ON meta_params USING btree (main_meta_id, parent_id, order_number)
 -- @@
+CREATE INDEX meta_record_map_src_meta_id_src_record_id_index ON meta_record_map USING btree (src_meta_id, src_record_id)
+-- @@
+CREATE INDEX meta_record_map_trg_meta_id_trg_record_id_index ON meta_record_map USING btree (trg_meta_id, trg_record_id)
+-- @@
 CREATE INDEX meta_shares_user_id_index ON meta_shares USING btree (user_id)
 -- @@
 CREATE INDEX meta_styles_meta_id_order_number_index ON meta_styles USING btree (meta_id, order_number)
@@ -1129,6 +1149,10 @@ ALTER TABLE "meta_process_workflow" ADD CONSTRAINT "meta_process_workflow_proces
 ALTER TABLE "meta_query_map" ADD CONSTRAINT "meta_query_map_meta_id_foreign" FOREIGN KEY (meta_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
 ALTER TABLE "meta_query_map" ADD CONSTRAINT "meta_query_map_query_id_foreign" FOREIGN KEY (query_id) REFERENCES queries(id) ON DELETE CASCADE
+-- @@
+ALTER TABLE "meta_record_map" ADD CONSTRAINT "meta_record_map_src_meta_id_foreign" FOREIGN KEY (src_meta_id) REFERENCES metas(id) ON DELETE CASCADE
+-- @@
+ALTER TABLE "meta_record_map" ADD CONSTRAINT "meta_record_map_trg_meta_id_foreign" FOREIGN KEY (trg_meta_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
 ALTER TABLE "meta_schedules" ADD CONSTRAINT "meta_schedules_process_id_foreign" FOREIGN KEY (process_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
@@ -1398,3 +1422,5 @@ INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_000000_creat
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_094703_add_model_meta_type', 1)
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_103113_add_description_to_meta_params', 1)
+-- @@
+INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_105253_create_meta_record_map_table', 1)

@@ -391,6 +391,11 @@ class Documents
     private static function names(Collection $params, Collection $rows): array
     {
         $out = [];
+        foreach ($params->where('data_type', Connections::TYPE) as $p) {
+            foreach ($rows as $i => $row) {
+                $out[$i][$p->field_path] = implode(', ', array_filter(data_get($row, $p->field_path.'.*.label') ?? []));
+            }
+        }
         foreach ($params->filter(fn (MetaParam $p) => $p->is_select && $p->ref_meta_id) as $p) {
             $map = MetaDataController::lookupNames($p, $rows->map(fn ($r) => (object) $r));
             foreach ($rows->values() as $i => $r) {

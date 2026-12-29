@@ -11,6 +11,7 @@ use App\Models\WfmStatus;
 use App\Support\Access;
 use App\Support\Autonumber;
 use App\Support\ChartQuery;
+use App\Support\Connections;
 use App\Support\Consolidate;
 use App\Support\Contents;
 use App\Support\Criteria;
@@ -70,7 +71,7 @@ class MetaDataController extends Controller
     private ?int $copyOf = null;
 
     /** Field types a default value never fills: their values are files, lines or drawn. */
-    private const NO_DEFAULT_TYPES = ['detail', 'subgrid', 'signature', 'document', 'singlefile', 'multifile', 'gl'];
+    private const NO_DEFAULT_TYPES = ['detail', 'subgrid', 'signature', 'document', 'singlefile', 'multifile', 'connector', 'gl'];
 
     public const BLOCKED_TABLES = [
         'users', 'password_reset_tokens', 'sessions', 'personal_access_tokens',
@@ -82,8 +83,8 @@ class MetaDataController extends Controller
         'meta_meta_map', 'meta_notification_map',
     ];
 
-    /** Filled in by the integrations (IntegrationTables, Banks): metas only read them. */
-    public const READ_ONLY_TABLES = ['integrations', 'bank_transactions'];
+    /** Filled in by the integrations (IntegrationTables, Banks) and connector fields (Connections): metas only read them. */
+    public const READ_ONLY_TABLES = ['integrations', 'bank_transactions', 'meta_record_map'];
 
     /** Meta types that read records. A report prints one record, with its details' lines. */
     private const DATA_TYPES = ['datagrid', 'form', 'calendar', 'gantt', 'statement', 'report', 'map', 'model'];
@@ -141,7 +142,7 @@ class MetaDataController extends Controller
         }
 
         $page = $this->read(fn () => $query->paginate($perPage))->toArray();
-        $page['data'] = $this->withFiles($meta, $page['data'], $source['key']);
+        $page['data'] = $this->withFiles($request, $meta, $page['data'], $source['key']);
         if ($tree) {
             $page['data'] = $this->withChildCounts($page['data'], $tree, $parent, $source['key']);
         }
@@ -172,8 +173,8 @@ class MetaDataController extends Controller
         }, $rows);
     }
 
-    /** Rows with the files of the meta's singlefile, multifile and document fields (see Contents). */
-    private function withFiles(Meta $meta, array $rows, string $key = 'id'): array
+    /** Rows with the files of the meta's file fields (see Contents) and the records its connector fields connect. */
+    private function withFiles(Request $request, Meta $meta, array $rows, string $key = 'id'): array
     {
         // A grid reusing another shows the files of its origin's file fields too.
         $origin = GridReuse::origin($meta);
@@ -181,7 +182,9 @@ class MetaDataController extends Controller
 
         $fields = $origin === $meta ? MetaParam::where('main_meta_id', $meta->id)->get() : GridReuse::params($meta);
 
-        return Contents::attach($origin->table_name, $params, SecretFields::hide($fields, $origin->table_name, $rows), $key);
+        $rows = Contents::attach($origin->table_name, $params, SecretFields::hide($fields, $origin->table_name, $rows), $key);
+
+        return Connections::attach($origin->table_name, $fields->where('data_type', Connections::TYPE)->whereNotNull('ref_meta_id'), $rows, $key, $request->user());
     }
 
     /** A facet lists up to this many values, the most common first. */
@@ -692,7 +695,7 @@ class MetaDataController extends Controller
         }
         $this->requireOwnRecord($request, $meta, (int) $row->{$source['key']});
 
-        return response()->json($this->withFiles($meta, [$row], $source['key'])[0]);
+        return response()->json($this->withFiles($request, $meta, [$row], $source['key'])[0]);
     }
 
     /**
@@ -818,7 +821,7 @@ class MetaDataController extends Controller
 
         abort_if(! $row, 404, 'Record not found.');
 
-        return response()->json($this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0]);
+        return response()->json($this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0]);
     }
 
     /**
@@ -869,11 +872,12 @@ class MetaDataController extends Controller
         [$data, $lines] = $this->validated($request, $source, $details, null, ! $merges);
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), null, $this->copyOf);
+        $connections = Connections::validated($meta, $source['table'], $request->all(), $request->user(), null, $this->copyOf);
         $journal = GeneralLedger::validated($meta, $request->all());
         $data += $this->timestamps($source['table'], true, $request->user());
 
         // The forms of its process flow save in the same transaction: one refusing undoes all.
-        [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $journal, $meta, $request, $typedId) {
+        [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $meta, $request, $typedId) {
             $data = Autonumber::fill($source['table'], $source['params'], $data);
             if ($typedId !== null) {
                 DB::table($source['table'])->insert([$source['key'] => $typedId] + $data);
@@ -883,6 +887,7 @@ class MetaDataController extends Controller
             }
             $this->saveLines($source, $details, $lines, $id, $request->user());
             Contents::sync($meta, $source['table'], (int) $id, $files);
+            Connections::sync($meta, $source['table'], (int) $id, $connections, $request->user());
             GeneralLedger::sync($meta, $source['table'], (int) $id, $journal);
             if (RecordLog::enabled($meta)) {
                 RecordLog::write($meta, $source['table'], (int) $id, 'created', null, $this->tree($source, $all, (int) $id), $all, $request->user());
@@ -896,7 +901,7 @@ class MetaDataController extends Controller
         });
         Documents::keepFor($meta, $source['table'], (int) $id, $request->user());
 
-        $row = $this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), (int) $id)], $source['key'])[0];
+        $row = $this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), (int) $id)], $source['key'])[0];
         if ($ran) {
             $row->_processes = $ran;
         }
@@ -1001,15 +1006,17 @@ class MetaDataController extends Controller
         [$data, $lines] = $this->validated($request, $source, $details, $id, ! $merges);
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines, $before, $id);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), $id, $this->copyOf);
+        $connections = Connections::validated($meta, $source['table'], $request->all(), $request->user(), $id, $this->copyOf);
         $journal = GeneralLedger::validated($meta, $request->all());
         $data += $this->timestamps($source['table'], false, $request->user());
 
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $all, $id) : null;
-        RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $journal, $id, $meta, $logged, $request, $before) {
+        RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $id, $meta, $logged, $request, $before) {
             $data = Autonumber::fillMissing($source['table'], $source['params'], $data, $before);
             DB::table($source['table'])->where($source['key'], $id)->update($data);
             $this->saveLines($source, $details, $lines, $id, $request->user());
             Contents::sync($meta, $source['table'], $id, $files);
+            Connections::sync($meta, $source['table'], $id, $connections, $request->user());
             GeneralLedger::sync($meta, $source['table'], $id, $journal);
             if ($logged !== null) {
                 RecordLog::write($meta, $source['table'], $id, 'updated', $logged, $this->tree($source, $all, $id), $all, $request->user());
@@ -1018,7 +1025,7 @@ class MetaDataController extends Controller
         Notifier::recordChanged($source['table'], 'updated', $id, $request->user(), $before);
         Documents::keepFor($meta, $source['table'], $id, $request->user());
 
-        return response()->json($this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), $id)], $source['key'])[0]);
+        return response()->json($this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), $id)], $source['key'])[0]);
     }
 
     /** DELETE /metas/{meta}/data/{id}. Its detail lines go with it, and its journal entry when the form has a gl field. */
@@ -1040,6 +1047,7 @@ class MetaDataController extends Controller
             $deleted = DB::table($source['table'])->where($source['key'], $id)->delete();
             if ($deleted) {
                 Contents::forget($source['table'], $id);
+                Connections::forget($source['table'], $id);
                 GeneralLedger::forget($meta, $source['table'], $id);
             }
             if ($deleted && $logged !== null) {
@@ -1495,7 +1503,7 @@ class MetaDataController extends Controller
         if ($sql !== '' && ! $forWrite) {
             // Only plain names can be columns: they end up in WHERE and ORDER BY of the outer query.
             $params = $own
-                ->filter(fn (MetaParam $p) => ! in_array($p->data_type, ['detail', 'subgrid', 'singlefile', 'multifile', 'document', 'gl'], true) && preg_match('/^[A-Za-z_]\w*$/', $p->field_path))
+                ->filter(fn (MetaParam $p) => ! in_array($p->data_type, ['detail', 'subgrid', 'singlefile', 'multifile', 'connector', 'document', 'gl'], true) && preg_match('/^[A-Za-z_]\w*$/', $p->field_path))
                 ->values();
             $key = $params->firstWhere('is_primary', true)?->field_path ?? 'id';
 

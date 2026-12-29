@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\MetaConfig;
 use App\Models\Concerns\HasMetaLinks;
+use App\Support\Connections;
 use App\Support\MetaSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -239,7 +240,7 @@ class MetaParam extends Model
 
     public function getDisplayAsAttribute(): ?string
     {
-        return $this->is_select && $this->ref_meta_id ? $this->displayField() : null;
+        return ($this->is_select || $this->data_type === Connections::TYPE) && $this->ref_meta_id ? $this->displayField() : null;
     }
 
     /** The looked-up record's column a lookup stores: value_field, else id. */

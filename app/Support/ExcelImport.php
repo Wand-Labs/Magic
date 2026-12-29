@@ -40,7 +40,7 @@ class ExcelImport
     /** Problems listed back; more are only counted. */
     private const MAX_ERRORS = 200;
 
-    private const SKIPPED_TYPES = ['detail', 'subgrid', 'signature', 'json', 'singlefile', 'multifile', 'document', 'gl'];
+    private const SKIPPED_TYPES = ['detail', 'subgrid', 'signature', 'json', 'singlefile', 'multifile', 'connector', 'document', 'gl'];
 
     private string $table;
 

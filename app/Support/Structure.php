@@ -232,7 +232,7 @@ class Structure
     /** @return list<MetaParam> the structure's own params (not nested ones), in order */
     private static function params(Meta $meta): array
     {
-        return MetaParam::inFormOrder($meta->params()->topLevel()->when($meta->isModel(), fn ($q) => $q->where('data_type', '<>', 'subgrid'))->orderBy('order_number')->orderBy('id')->get())->all();
+        return MetaParam::inFormOrder($meta->params()->topLevel()->when($meta->isModel(), fn ($q) => $q->whereNotIn('data_type', ['subgrid', Connections::TYPE]))->orderBy('order_number')->orderBy('id')->get())->all();
     }
 
     /** The workflow a model's records move through: its ref_meta_id. */
