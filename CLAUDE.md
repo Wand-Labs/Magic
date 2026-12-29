@@ -129,3 +129,9 @@ Before relying on a package's API, confirm its installed version:
 - Run `vendor/bin/phpunit` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
 
 </laravel-boost-guidelines>
+
+# Cloud sessions
+
+- In a Claude Code cloud session, `.claude/cloud-setup.sh` starts PostgreSQL and installs what the tests need. It runs by itself when this is the session's only repository. With several repositories it doesn't: run `bash .claude/cloud-setup.sh` once before the first test.
+- Tests sharing one database can't run at the same time. The whole suite is slow, so run the affected files.
+- Four tests fail for old reasons, not because of your change: `MetaDataTest::test_form_validates_from_its_params`, `ProjectMetaTest::test_new_customer_schemas_get_the_project_type`, `QueryGridTest::test_named_parameter_values_cannot_change_the_query` and `RecordScopeTest::test_a_get_meta_cannot_be_told_who_the_user_is`. Leave them unless asked to fix them.
