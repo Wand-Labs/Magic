@@ -842,7 +842,8 @@ class MetaDataController extends Controller
         }
         $builtins = NamedSql::builtins($user);
         [$sql, $bindings, $tokens] = NamedSql::bind($source['query'], $builtins + $this->filters($request, 'scope'));
-        if (! array_intersect($tokens, array_diff(array_keys($builtins), ['today']))) {
+        // A setting is a preference, not whose record it is.
+        if (! array_filter(array_intersect($tokens, array_keys($builtins)), fn (string $name) => $name !== 'today' && ! str_starts_with($name, UserSettings::PREFIX))) {
             return;
         }
 

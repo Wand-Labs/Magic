@@ -14,6 +14,8 @@ use Illuminate\Validation\ValidationException;
  * (meta_params.config = config.code). It has one "record", the settings, kept in config_user_value:
  * each person's own, or the whole company's with json_config.settings_for "company". Scripts read
  * them with getConfig(code): the person's own wins over the company's, and that over everyone's.
+ * Everything else has them by name (named()): sales.rows is :config_sales_rows in a query,
+ * {config_sales_rows} in a default value or filter, config_sales_rows in criteria.
  */
 class UserSettings
 {
@@ -48,6 +50,32 @@ class UserSettings
             ->get(['c.code', 'u.value', 'v.value as picked']);
 
         return $rows->mapWithKeys(fn (object $row) => [$row->code => $row->picked ?? $row->value])->all();
+    }
+
+    /** The prefix keeps a setting from taking the name of a value that decides what a person may see (user_id…). */
+    public const PREFIX = 'config_';
+
+    /**
+     * Every setting by the name queries, defaults and criteria use, null when it isn't set.
+     *
+     * @return array<string, string|int|null>
+     */
+    public static function named(?User $user): array
+    {
+        $values = $user ? self::values($user) : [];
+
+        return DB::table('config')->pluck('code')->mapWithKeys(function (string $code) use ($values) {
+            $value = $values[$code] ?? null;
+
+            // A yes/no as a number: criteria on the web take the text "0" for yes.
+            return [self::PREFIX.preg_replace('/\W/', '_', $code) => in_array($value, ['0', '1'], true) ? (int) $value : $value];
+        })->all();
+    }
+
+    /** Lists the field's setting in config, so its name is known before it has a value. */
+    public static function define(MetaParam $param): void
+    {
+        DB::table('config')->insertOrIgnore(['code' => $param->config, 'description' => $param->label_name ?: $param->param_name, 'created_at' => now(), 'updated_at' => now()]);
     }
 
     /**
@@ -92,7 +120,7 @@ class UserSettings
                 if ($value === (string) $before[$param->field_path]) {
                     continue;
                 }
-                DB::table('config')->insertOrIgnore(['code' => $param->config, 'description' => $param->label_name ?: $param->param_name, 'created_at' => now(), 'updated_at' => now()]);
+                self::define($param);
                 $place = ['config_id' => DB::table('config')->where('code', $param->config)->value('id'), 'user_id' => $forCompany ? null : $user->id, 'customer_id' => $company];
                 DB::table('config_user_value')->where($place)->delete();
                 if ($value !== '') {

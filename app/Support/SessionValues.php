@@ -23,15 +23,15 @@ class SessionValues
 {
     private const VERSION_KEY = 'session_values:version';
 
-    /** @return array<string, mixed> path => value for this user; [] without a user */
+    /** @return array<string, mixed> path => value for this user, and their settings (UserSettings::named), which are never cached */
     public static function for(?User $user): array
     {
         if (! $user) {
             // Every name is there, empty, so a guest's request can't supply one (see NamedSql::builtins).
-            return array_fill_keys(SessionValue::pluck('path')->all(), null);
+            return array_fill_keys(SessionValue::pluck('path')->all(), null) + UserSettings::named(null);
         }
 
-        return Cache::rememberForever(self::key($user), fn () => self::compute($user));
+        return Cache::rememberForever(self::key($user), fn () => self::compute($user)) + UserSettings::named($user);
     }
 
     /** Works the user's values out again now, e.g. at login. */

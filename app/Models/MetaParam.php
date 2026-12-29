@@ -6,6 +6,7 @@ use App\Casts\MetaConfig;
 use App\Models\Concerns\HasMetaLinks;
 use App\Support\Connections;
 use App\Support\MetaSettings;
+use App\Support\UserSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -116,6 +117,9 @@ class MetaParam extends Model
             // A position is one field's: giving it to this one takes it from the others.
             if ($param->position !== null && $param->wasChanged('position') || $param->wasRecentlyCreated && $param->position !== null) {
                 static::query()->where('main_meta_id', $param->main_meta_id)->whereKeyNot($param->id)->where('position', $param->position)->update(['position' => null]);
+            }
+            if (filled($param->config) && ($param->wasRecentlyCreated || $param->wasChanged('config'))) {
+                UserSettings::define($param);
             }
             if ($param->pendingDrilldown !== null) {
                 [$drill] = $param->pendingDrilldown;

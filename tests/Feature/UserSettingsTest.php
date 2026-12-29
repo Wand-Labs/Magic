@@ -8,7 +8,9 @@ use App\Models\MetaParam;
 use App\Models\MetaType;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\Criteria;
 use App\Support\CustomerSchema;
+use App\Support\SessionValues;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
@@ -63,6 +65,23 @@ class UserSettingsTest extends TestCase
 
         Sanctum::actingAs($this->bat);
         $this->putJson($mine, ['rows' => null])->assertOk()->assertJsonPath('rows', '20');
+    }
+
+    public function test_queries_defaults_and_criteria_use_settings_by_name(): void
+    {
+        $mine = $this->form('sales_mine');
+        $get = Meta::create(['code' => 'us_get', 'name' => 'Get', 'type_id' => MetaType::where('code', 'get')->value('id'), 'is_active' => true, 'query_string' => 'SELECT :config_sales_rows AS n']);
+        $this->putJson("/api/metas/{$get->id}/permissions", ['rows' => [['role_id' => Role::where('code', 'seller')->value('id'), 'can_view' => true]]])->assertOk();
+
+        Sanctum::actingAs($this->bat);
+        // Known before it is set, so a request can't supply it.
+        $this->getJson("/api/metas/{$get->id}/fill?params[config_sales_rows]=9")->assertOk()->assertJsonPath('n', null);
+        $this->putJson("/api/metas/{$mine->id}/data/settings", ['rows' => 50, 'tax' => false])->assertOk();
+        $this->getJson("/api/metas/{$get->id}/fill")->assertOk()->assertJsonPath('n', '50');
+        $this->getJson('/api/user/session')->assertJsonFragment(['config_sales_rows' => '50', 'config_sales_tax' => 0, 'config_sales_footer' => null]);
+        $this->assertSame('n 50', SessionValues::fill('n {config_sales_rows}', $this->bat));
+        $this->assertTrue(Criteria::passes('config_sales_rows > 9 && !config_sales_tax', Criteria::userVars($this->bat)));
+        $this->assertFalse(Criteria::passes('config_sales_rows > 9', Criteria::userVars($this->saraa)));
     }
 
     public function test_a_companys_settings_stay_in_it(): void
