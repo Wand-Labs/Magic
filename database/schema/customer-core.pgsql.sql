@@ -420,7 +420,7 @@ CREATE TABLE "meta_record_map" (
     "src_record_id" bigint NOT NULL,
     "trg_meta_id" bigint NOT NULL,
     "trg_record_id" bigint NOT NULL,
-    "src_param_id" bigint NOT NULL,
+    "src_param_id" bigint,
     "created_by" bigint,
     "created_at" timestamp(0) without time zone,
     "updated_at" timestamp(0) without time zone
@@ -1424,3 +1424,5 @@ INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_094703_add_m
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_103113_add_description_to_meta_params', 1)
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_105253_create_meta_record_map_table', 1)
+-- @@
+INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_105903_let_buttons_connect_records', 1)

@@ -405,6 +405,7 @@ $publicRoutes = function () {
     // call(code, …): which meta a code opens.
     Route::get('/run/meta', [ScriptRunController::class, 'meta']);
     Route::post('/metas/{meta}/consolidate/{action}', [MetaDataController::class, 'consolidate']);
+    Route::match(['get', 'put'], '/metas/{meta}/connections/{action}/{id}', [MetaDataController::class, 'connections'])->whereNumber('id');
     Route::get('/metas/{meta}/chart', [ChartController::class, 'show']);
     Route::get('/metas/{meta}/page', [PageController::class, 'show']);
     Route::get('/metas/{meta}/widget-views', [GridWidgetViewController::class, 'index']);

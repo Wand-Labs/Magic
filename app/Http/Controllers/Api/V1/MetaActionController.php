@@ -47,7 +47,7 @@ class MetaActionController extends Controller
         Access::requireDesign($request->user(), $meta);
         $data = $this->validated($request);
         Builders::checkAction($request->user(), $data);
-        $this->requireStageQuery($data);
+        $this->requireTarget($data);
         $data['grid_meta_id'] = $meta->id;
         $data['order_number'] ??= (int) MetaAction::where('grid_meta_id', $meta->id)->max('order_number') + 1;
 
@@ -60,7 +60,7 @@ class MetaActionController extends Controller
         Access::requireDesign($request->user(), $action->grid_meta_id);
         $data = $this->validated($request, true);
         Builders::checkAction($request->user(), $data);
-        $this->requireStageQuery($data + $action->only(['action', 'form_meta_id']));
+        $this->requireTarget($data + $action->only(['action', 'form_meta_id']));
         $action->update($data);
 
         return response()->json($action->load(['form:id,code,name', 'get:id,code,name']));
@@ -76,17 +76,21 @@ class MetaActionController extends Controller
     }
 
     /**
-     * A stage_query button runs a stage query meta, nothing else.
+     * A stage_query button runs a stage query meta, a connector button connects a grid's or model's records.
      *
      * @param  array{action?: string, form_meta_id?: int|null}  $data
      */
-    private function requireStageQuery(array $data): void
+    private function requireTarget(array $data): void
     {
-        if (($data['action'] ?? null) !== 'stage_query') {
+        $kind = $data['action'] ?? null;
+        if (! in_array($kind, ['stage_query', 'connector'], true)) {
             return;
         }
         $type = Meta::with('type')->find($data['form_meta_id'] ?? null)?->type?->code;
-        if ($type !== 'stage_query') {
+        if ($kind === 'connector' && ! in_array($type, ['datagrid', 'model'], true)) {
+            throw ValidationException::withMessages(['form_meta_id' => __('Choose the datagrid or model whose records this button connects.')]);
+        }
+        if ($kind === 'stage_query' && $type !== 'stage_query') {
             throw ValidationException::withMessages(['form_meta_id' => __('Choose a stage query for this button.')]);
         }
     }
@@ -128,8 +132,8 @@ class MetaActionController extends Controller
             throw ValidationException::withMessages(['json_config.service' => __('Choose what this button does.')]);
         }
 
-        // A consolidate button always works on picked rows.
-        if (($data['action'] ?? null) === 'consolidate') {
+        // These always work on picked rows.
+        if (in_array($data['action'] ?? null, ['consolidate', 'connector'], true)) {
             $data['needs_row'] = true;
         }
 

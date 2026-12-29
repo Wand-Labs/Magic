@@ -95,4 +95,37 @@ class ConnectorTest extends TestCase
         Sanctum::actingAs($user);
         $this->postJson($url, ['name' => 'Mine', 'guests' => [$saraa]])->assertUnprocessable()->assertJsonValidationErrors('guests');
     }
+
+    public function test_a_button_connects_a_row_with_or_without_a_connector_field(): void
+    {
+        [$bat, $saraa, $tuya] = $this->ids;
+        $row = $this->postJson("/api/metas/{$this->events->id}/data", ['name' => 'Party', 'guests' => [$bat]])->assertCreated()->json('id');
+        $button = ['action' => 'connector', 'label' => 'Connect'];
+        $form = Meta::create(['code' => 'cn_form', 'name' => 'Form', 'type_id' => MetaType::where('code', 'form')->value('id')]);
+        $this->postJson("/api/metas/{$this->events->id}/actions", $button + ['form_meta_id' => $form->id])->assertJsonValidationErrors('form_meta_id');
+        $action = $this->postJson("/api/metas/{$this->events->id}/actions", $button + ['form_meta_id' => $this->people->id])->assertCreated()->assertJsonPath('needs_row', true)->json('id');
+        $url = "/api/metas/{$this->events->id}/connections/{$action}/{$row}";
+
+        // It shows what the field connects, and what it adds shows in the field.
+        $this->getJson($url)->assertOk()->assertJsonPath('records.*.label', ['Bat'])->assertJsonPath('display_as', 'name');
+        $this->putJson($url, ['ids' => [$saraa]])->assertOk()->assertJsonPath('records.*.label', ['Saraa']);
+        $this->getJson("/api/metas/{$this->events->id}/data/{$row}")->assertJsonPath('guests.*.label', ['Saraa']);
+        $this->putJson($url, ['ids' => [999999]])->assertUnprocessable();
+
+        // Without a connector field the button keeps them itself.
+        $back = $this->postJson("/api/metas/{$this->people->id}/actions", $button + ['form_meta_id' => $this->events->id])->assertCreated()->json('id');
+        $this->putJson("/api/metas/{$this->people->id}/connections/{$back}/{$tuya}", ['ids' => [$row]])->assertOk()->assertJsonPath('records.*.id', [$row]);
+        $this->assertDatabaseHas('meta_record_map', ['src_meta_id' => $this->people->id, 'src_record_id' => $tuya, 'trg_record_id' => $row, 'src_param_id' => null]);
+        $this->getJson("/api/metas/{$this->people->id}/connections/{$action}/{$tuya}")->assertNotFound();
+
+        // Seeing the grid is not enough to connect its rows.
+        $role = Role::create(['name' => 'Reader', 'code' => 'reader']);
+        foreach ([$this->events, $this->people] as $meta) {
+            $this->putJson("/api/metas/{$meta->id}/permissions", ['rows' => [['role_id' => $role->id, 'can_view' => true]]])->assertOk();
+        }
+        $user = User::factory()->create();
+        $user->roles()->attach($role);
+        Sanctum::actingAs($user);
+        $this->putJson($url, ['ids' => []])->assertForbidden();
+    }
 }

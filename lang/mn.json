@@ -759,5 +759,8 @@
     "Pick what it draws: a section, tabs, a sidebar or columns.": "Юу зурахыг сонгоно уу: хэсэг, таб, хажуугийн цэс эсвэл багана.",
     "\":column\" is made by the model: its param is of type :type.": "\":column\" баганыг модель өөрөө үүсгэдэг: параметрийнх нь төрөл :type байна.",
     ":field needs a connected record.": ":field талбарт холбосон бичлэг хэрэгтэй.",
-    ":field has a record that does not exist or that you may not see.": ":field талбарт байхгүй эсвэл таны харах эрхгүй бичлэг байна."
+    ":field has a record that does not exist or that you may not see.": ":field талбарт байхгүй эсвэл таны харах эрхгүй бичлэг байна.",
+    "This button needs a meta to connect to.": "Энэ товчинд холбох мета сонгоогүй байна.",
+    "Choose the datagrid or model whose records this button connects.": "Энэ товчны холбох бичлэгүүдтэй datagrid эсвэл моделийг сонгоно уу.",
+    "Connections": "Холбоосууд"
 }

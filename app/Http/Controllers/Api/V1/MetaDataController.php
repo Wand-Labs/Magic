@@ -742,6 +742,32 @@ class MetaDataController extends Controller
     }
 
     /**
+     * GET and PUT /metas/{meta}/connections/{action}/{id} {ids: [...]}
+     * What a connector button's row is connected to, and saving it (Connections). Connecting
+     * takes edit permission on the grid, and permission to see the records it connects.
+     */
+    public function connections(Request $request, Meta $meta, MetaAction $action, string $id): JsonResponse
+    {
+        Access::requireRecords($request->user(), $meta);
+        Access::require($request->user(), $meta, 'edit');
+        abort_unless($action->grid_meta_id === $meta->id && $action->action === 'connector', 404);
+        $target = Meta::find($action->form_meta_id) ?? abort(422, __('This button needs a meta to connect to.'));
+        Access::requireRecords($request->user(), $target);
+        $id = (int) $id;
+        $this->requireOwnRecord($request, $meta, $id);
+        $source = $this->source($meta, true);
+        abort_unless($this->withoutHidden(DB::table($source['table'])->where($source['key'], $id), $source, $request)->exists(), 404, 'Record not found.');
+
+        $button = Connections::forButton($target->id);
+        if ($request->isMethod('PUT')) {
+            $ids = $request->validate(['ids' => ['present', 'array', 'max:1000'], 'ids.*' => ['integer']])['ids'];
+            Connections::saveRecord(GridReuse::origin($meta), $source['table'], $id, $button, $ids, $request->user());
+        }
+
+        return response()->json(['records' => Connections::ofRecord($source['table'], $id, $button, $request->user()), 'display_as' => $button->display_as]);
+    }
+
+    /**
      * GET /metas/{meta}/autonumber?values[field]=value
      * The numbers a new record of this form would get now, by field, without taking them.
      * values are the form's current values, which pick the format (e.g. book_type_id).

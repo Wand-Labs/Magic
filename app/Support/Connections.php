@@ -19,6 +19,11 @@ use Illuminate\Validation\ValidationException;
  * As with files (Contents), a record's connections are found by its table and the field's
  * field_path, so every form and grid on the table shows the same. A form's value is a list of
  * {id, label}; saving sends the same, or just ids.
+ *
+ * A grid's connector button (MetaAction) shows every connection from a row to records of its
+ * form_meta_id, whichever field made it, as if by a field without a name (forButton). What it
+ * adds goes in the table's connector field to those records when there is one, so forms and
+ * grids show it; else it is kept without a field.
  */
 class Connections
 {
@@ -45,15 +50,13 @@ class Connections
             if (! array_key_exists($field, $input) && $recordId !== null) {
                 continue;
             }
-            $sent = array_map(fn ($item) => is_array($item) ? ($item['id'] ?? null) : $item, is_array($input[$field] ?? null) ? $input[$field] : []);
-            $ids = array_values(array_unique(array_map('intval', array_filter($sent, 'is_numeric'))));
+            $ids = self::ids($input[$field] ?? null);
             if ($ids === [] && $param->is_required) {
                 $errors[$field] = __(':field needs a connected record.', ['field' => $param->label()]);
 
                 continue;
             }
-            $new = array_diff($ids, self::mapped($table, $param, array_values(array_filter([$recordId, $copyOf])))->pluck('trg_record_id')->all());
-            if ($new && (! Access::canReadRecords($user, $param->ref_meta_id) || array_diff($new, array_keys(self::labels($param, $new, $user))))) {
+            if (! self::mayConnect($param, $table, array_values(array_filter([$recordId, $copyOf])), $ids, $user)) {
                 $errors[$field] = __(':field has a record that does not exist or that you may not see.', ['field' => $param->label()]);
 
                 continue;
@@ -76,16 +79,64 @@ class Connections
     public static function sync(Meta $meta, string $table, int $recordId, array $connections, ?User $user): void
     {
         foreach (self::params($meta)->whereIn('id', array_keys($connections)) as $param) {
-            $ids = $connections[$param->id];
-            $current = self::mapped($table, $param, [$recordId]);
-            $have = $current->pluck('trg_record_id')->all();
-            $gone = array_diff(array_keys(self::labels($param, $have, $user)), $ids);
-            DB::table('meta_record_map')->whereIn('id', $current->whereIn('trg_record_id', $gone)->pluck('id'))->delete();
-            DB::table('meta_record_map')->insertOrIgnore(array_map(fn (int $id) => [
-                'src_meta_id' => $meta->id, 'src_record_id' => $recordId, 'trg_meta_id' => $param->ref_meta_id, 'trg_record_id' => $id,
-                'src_param_id' => $param->id, 'created_by' => $user?->id, 'created_at' => now(), 'updated_at' => now(),
-            ], array_values(array_diff($ids, $have))));
+            self::connect($meta->id, $table, $recordId, $param, $connections[$param->id], $param->id, $user);
         }
+    }
+
+    /** @param  list<int>  $ids  what the record is connected to from now on, in this field */
+    private static function connect(int $metaId, string $table, int $recordId, MetaParam $param, array $ids, ?int $keptIn, ?User $user): void
+    {
+        $current = self::mapped($table, $param, [$recordId]);
+        $have = $current->pluck('trg_record_id')->all();
+        $gone = array_diff(array_keys(self::labels($param, $have, $user)), $ids);
+        DB::table('meta_record_map')->whereIn('id', $current->whereIn('trg_record_id', $gone)->pluck('id'))->delete();
+        DB::table('meta_record_map')->insertOrIgnore(array_map(fn (int $id) => [
+            'src_meta_id' => $metaId, 'src_record_id' => $recordId, 'trg_meta_id' => $param->ref_meta_id, 'trg_record_id' => $id,
+            'src_param_id' => $keptIn, 'created_by' => $user?->id, 'created_at' => now(), 'updated_at' => now(),
+        ], array_values(array_diff($ids, $have))));
+    }
+
+    /** What a connector button to this meta works with: a field without a name stands for every field. */
+    public static function forButton(int $targetId): MetaParam
+    {
+        return new MetaParam(['data_type' => self::TYPE, 'ref_meta_id' => $targetId]);
+    }
+
+    /** @return list<array{id: int, label: string}> what a row is connected to, for a connector button */
+    public static function ofRecord(string $table, int $recordId, MetaParam $button, ?User $user): array
+    {
+        $labels = self::labels($button, self::mapped($table, $button, [$recordId])->pluck('trg_record_id')->unique()->values()->all(), $user);
+
+        return array_map(fn (int $id, string $label) => ['id' => $id, 'label' => $label], array_keys($labels), $labels);
+    }
+
+    /** Saves what a connector button's dialog says a row is connected to. */
+    public static function saveRecord(Meta $grid, string $table, int $recordId, MetaParam $button, mixed $sent, ?User $user): void
+    {
+        $ids = self::ids($sent);
+        abort_unless(self::mayConnect($button, $table, [$recordId], $ids, $user), 422, __(':field has a record that does not exist or that you may not see.', ['field' => __('Connections')]));
+        // The connector field on this table to the same records: the grid's own first.
+        $field = MetaParam::where('data_type', self::TYPE)
+            ->whereIn('main_meta_id', DB::table('metas')->where('table_name', $table)->select('id'))
+            ->whereIn('ref_meta_id', DB::table('metas')->where('table_name', ParamRules::lookupTable($button))->select('id'))
+            ->orderByRaw('case when main_meta_id = ? then 0 else 1 end', [$grid->id])->orderBy('id')->value('id');
+        DB::transaction(fn () => self::connect($grid->id, $table, $recordId, $button, $ids, $field, $user));
+    }
+
+    /** @return list<int> the ids in a sent list of ids or {id} */
+    private static function ids(mixed $sent): array
+    {
+        $ids = array_map(fn ($item) => is_array($item) ? ($item['id'] ?? null) : $item, is_array($sent) ? $sent : []);
+
+        return array_values(array_unique(array_map('intval', array_filter($ids, 'is_numeric'))));
+    }
+
+    /** Whether these are all connected to one of the records already, or records this user may read. */
+    private static function mayConnect(MetaParam $param, string $table, array $recordIds, array $ids, ?User $user): bool
+    {
+        $new = array_diff($ids, self::mapped($table, $param, $recordIds)->pluck('trg_record_id')->all());
+
+        return ! $new || (Access::canReadRecords($user, $param->ref_meta_id) && ! array_diff($new, array_keys(self::labels($param, $new, $user))));
     }
 
     /** A record is gone: so are its connections, both the ones it holds and the ones to it. */
@@ -136,13 +187,12 @@ class Connections
         }
 
         return DB::table('meta_record_map as rm')
-            ->join('meta_params as p', 'p.id', '=', 'rm.src_param_id')
             ->join('metas as src', 'src.id', '=', 'rm.src_meta_id')
             ->join('metas as trg', 'trg.id', '=', 'rm.trg_meta_id')
             ->where('src.table_name', $table)
             // Another table once connected here: its ids mean other records.
             ->where('trg.table_name', $target)
-            ->where('p.field_path', $param->field_path)
+            ->when($param->field_path !== null, fn ($q) => $q->join('meta_params as p', 'p.id', '=', 'rm.src_param_id')->where('p.field_path', $param->field_path))
             ->whereIn('rm.src_record_id', $recordIds)
             ->orderBy('rm.id')
             ->get(['rm.id', 'rm.src_record_id', 'rm.trg_record_id']);

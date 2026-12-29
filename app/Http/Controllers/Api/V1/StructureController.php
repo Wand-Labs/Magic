@@ -316,9 +316,10 @@ class StructureController extends Controller
             $wanted = match ($kind) {
                 'import' => 'excel_import',
                 'stage_query' => 'stage_query',
+                'connector' => 'datagrid',
                 default => 'form',
             };
-            abort_unless($formType === $wanted, 422, __('The button ":label" needs a :type.', ['label' => $label, 'type' => $wanted]));
+            abort_unless($formType === $wanted || ($formType === 'model' && $kind !== 'stage_query'), 422, __('The button ":label" needs a :type.', ['label' => $label, 'type' => $wanted]));
 
             $getId = ! empty($a['get_meta_id']) ? (int) $a['get_meta_id'] : null;
             abort_if($getId && ! Meta::whereKey($getId)->exists(), 422, __('The button ":label" uses a get that no longer exists.', ['label' => $label]));
@@ -333,7 +334,7 @@ class StructureController extends Controller
                 'icon_cls' => isset($a['icon_cls']) && $a['icon_cls'] !== '' ? mb_substr((string) $a['icon_cls'], 0, 50) : null,
                 'form_meta_id' => $formId,
                 'get_meta_id' => $getId,
-                'needs_row' => $kind === 'consolidate' || (bool) ($a['needs_row'] ?? false),
+                'needs_row' => in_array($kind, ['consolidate', 'connector'], true) || (bool) ($a['needs_row'] ?? false),
                 'show_in_toolbar' => (bool) ($a['show_in_toolbar'] ?? true),
                 'show_in_row' => (bool) ($a['show_in_row'] ?? false),
                 'order_number' => $i + 1,
