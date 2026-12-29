@@ -40,6 +40,9 @@ class MetaParam extends Model
     use HasMetaLinks;
 
     /** What a field is to its meta (position): a gantt's or calendar's start, end, title… One field each per meta. */
+    /** render_type of a detail drawn as one field that picks several records, a line each. */
+    public const MULTISELECT = 'multiselect';
+
     public const POSITIONS = ['start', 'end', 'title', 'group', 'detail', 'color', 'progress', 'duration', 'legend', 'row', 'column', 'value', 'weight', 'location'];
 
     /** How a field takes its value when a consolidate button merges records (Consolidate). */

@@ -171,6 +171,27 @@ class ModelColumnsTest extends TestCase
         $this->getJson("/api/metas/{$form->id}/data/{$bill['id']}")->assertUnprocessable();
     }
 
+    public function test_a_multiselect_saves_a_line_for_each_pick(): void
+    {
+        $tags = $this->model('mc_tags', [['name', 'string', []]]);
+        $picks = $this->model('mc_picks', [['note', 'string', ['default_value' => 'new']], ['tag_id', 'integer', []]]);
+        $post = $this->model('mc_posts', [['title', 'string', []]]);
+        $field = ['order_number' => 2, 'field_path' => 'tags', 'param_name' => 'tags', 'data_type' => 'detail', 'render_type' => 'multiselect', 'is_show' => true, 'is_required' => true, 'ref_meta_id' => $picks->id];
+        $this->postJson("/api/metas/{$post->id}/params", $field)->assertJsonValidationErrors('ref_meta_id');
+        MetaParam::where('main_meta_id', $picks->id)->where('field_path', 'tag_id')->first()->update(['is_select' => true, 'ref_meta_id' => $tags->id]);
+        $this->postJson("/api/metas/{$post->id}/params", $field)->assertCreated();
+        foreach ([$tags, $picks, $post] as $meta) {
+            $this->postJson("/api/metas/{$meta->id}/structure/apply")->assertOk()->assertJsonPath('plan.problems', []);
+        }
+        $a = $this->postJson("/api/metas/{$tags->id}/data", ['name' => 'A'])->json('id');
+        $b = $this->postJson("/api/metas/{$tags->id}/data", ['name' => 'B'])->json('id');
+
+        $this->postJson("/api/metas/{$post->id}/data", ['title' => 'T', 'tags' => []])->assertJsonValidationErrors('tags');
+        $saved = $this->postJson("/api/metas/{$post->id}/data", ['title' => 'T', 'tags' => [['tag_id' => $a], ['tag_id' => $b]]])->assertCreated()->assertJsonPath('tags.1.note', 'new')->json();
+        $this->putJson("/api/metas/{$post->id}/data/{$saved['id']}", ['title' => 'T', 'tags' => [['id' => $saved['tags'][1]['id'], 'tag_id' => $b]]])->assertOk();
+        $this->assertSame([$b], DB::table('mc_picks')->pluck('tag_id')->all());
+    }
+
     public function test_a_params_description_is_kept_and_copied(): void
     {
         $id = $this->postJson("/api/metas/{$this->model->id}/params", ['field_path' => 'size', 'param_name' => 'size', 'data_type' => 'string', 'order_number' => 5, 'description' => 'In centimetres'])

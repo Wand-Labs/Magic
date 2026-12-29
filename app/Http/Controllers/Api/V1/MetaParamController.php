@@ -22,6 +22,7 @@ use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 class MetaParamController extends Controller
@@ -204,6 +205,16 @@ class MetaParamController extends Controller
         if (($data['data_type'] ?? $current?->data_type) === MetaParam::LAYOUT) {
             abort_unless(in_array($owner->type?->code, ['form', 'model'], true), 422, __('Only a form or model has sections, tabs, a sidebar or columns.'));
             abort_unless(in_array($data['render_type'] ?? $current?->render_type, MetaParam::LAYOUTS, true), 422, __('Pick what it draws: a section, tabs, a sidebar or columns.'));
+        }
+
+        // A multiselect picks records through its line form's lookup.
+        $type = $data['data_type'] ?? $current?->data_type;
+        if ($type === 'detail' && (array_key_exists('render_type', $data) ? $data['render_type'] : $current?->render_type) === MetaParam::MULTISELECT) {
+            $lines = array_key_exists('ref_meta_id', $data) ? $data['ref_meta_id'] : $current?->ref_meta_id;
+            $foreignKey = (array_key_exists('json_config', $data) ? $data['json_config'] : $current?->json_config)['foreign_key'] ?? '';
+            if (! $lines || ! MetaParam::where('main_meta_id', $lines)->where('is_select', true)->whereNotNull('ref_meta_id')->where('field_path', '<>', $foreignKey)->exists()) {
+                throw ValidationException::withMessages(['ref_meta_id' => __('Pick a form or model that has a lookup field: a multiselect picks its records.')]);
+            }
         }
 
         $problem = Autonumber::problem($data['json_config']['autonumber'] ?? null);

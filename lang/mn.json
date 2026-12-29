@@ -780,5 +780,6 @@
     "The lines of \":field\" can't be connected yet: open \":model\" and apply its table to the database.": "\":field\" мөрүүдийг одоогоор холбох боломжгүй: \":model\"-г нээж, хүснэгтийг нь өгөгдлийн санд үүсгэнэ үү.",
     "The detail \":field\" keeps its lines in the same model as another detail. Give one of them a foreign_key.": "\":field\" мөрүүдээ өөр мөрийн хэсэгтэй нэг моделд хадгалж байна. Аль нэгэнд нь foreign_key өгнө үү.",
     "Source model": "Эх модель",
-    "Source record": "Эх бичлэг"
+    "Source record": "Эх бичлэг",
+    "Pick a form or model that has a lookup field: a multiselect picks its records.": "Сонголттой талбартай маягт эсвэл модель сонгоно уу: олон сонголт түүний бичлэгээс сонгоно."
 }

@@ -1254,11 +1254,13 @@ class MetaDataController extends Controller
      * json_config.one = true makes it one-to-one: at most one record points back, and it is
      * sent and returned as one object (or null) instead of a list of lines.
      * json_config.criteria and rules that hide it (see applicable()) decide when a save takes it.
+     * render_type multiselect is a list like any other, that the form draws as one field (Wand's
+     * MultiselectLines); a required one must have a line.
      * A line form can have details of its own (details), up to DETAIL_DEPTH levels;
      * $parents are the forms above, so a form can't be a line of itself.
      *
      * @param  list<int>  $parents
-     * @return array<int, array{field: string, one: bool, criteria: ?string, rules: ?array, source: array, foreign_key: string, by_source: bool, amount: ?array, total_field: ?string, details: array}>
+     * @return array<int, array{field: string, one: bool, criteria: ?string, rules: ?array, source: array, foreign_key: string, required: bool, by_source: bool, amount: ?array, total_field: ?string, details: array}>
      */
     private function details(Meta $meta, array $parents = []): array
     {
@@ -1298,6 +1300,7 @@ class MetaDataController extends Controller
                     'rules' => $param->json_config['rules'] ?? null,
                     'source' => $source,
                     'foreign_key' => $fk,
+                    'required' => $param->is_required && $param->render_type === MetaParam::MULTISELECT,
                     'by_source' => $bySource,
                     'where' => ($bySource ? ['src_meta_id' => $model] : []) + self::lineWhere($param, $source['table']),
                     'amount' => self::amountColumns($amount, $source['columns']),
@@ -1700,7 +1703,8 @@ class MetaDataController extends Controller
                 }
                 $at = "{$field}.";
             } else {
-                $rules[$field] = ['sometimes', 'array'];
+                // Asked for only when it is sent: a form leaves out a detail its criteria hide.
+                $rules[$field] = $detail['required'] ? ['sometimes', 'required', 'array'] : ['sometimes', 'array'];
                 $at = "{$field}.*.";
             }
             $rules["{$at}{$s['key']}"] = ['nullable', 'integer'];
