@@ -109,12 +109,13 @@ class MetaDataController extends Controller
      * text contains, dates on that day, everything else equal. Until every
      * is_mandatory_criteria filter has a value, no rows come back and missing_filters says
      * which are needed. search matches the text criteria; from/to (dates) keep the records
-     * whose json_config start_field..end_field span overlaps [from, to).
+     * whose json_config start_field..end_field span overlaps [from, to). view (a model's
+     * calendar, gantt or map) says whose settings place them.
      */
     public function index(Request $request, Meta $meta): JsonResponse
     {
         Access::requireRecords($request->user(), $meta);
-        $perPage = min(max((int) $request->query('per_page', 20), 1), self::maxPerPage($meta));
+        $perPage = min(max((int) $request->query('per_page', 20), 1), self::maxPerPage($meta, $request));
         $source = $this->source($meta);
 
         [$query, $missing] = $this->filtered($request, $meta, $source);
@@ -639,8 +640,10 @@ class MetaDataController extends Controller
             };
         }
 
-        $this->inRange($query, $meta, $source['columns'], $request->query('from'), $request->query('to'));
-        $this->onMap($query, $meta, $source['columns']);
+        $this->inRange($query, self::viewConfig($request, $meta, $source), $source['columns'], $request->query('from'), $request->query('to'));
+        if (self::viewType($meta, $request) === 'map') {
+            $this->onMap($query, self::viewConfig($request, $meta, $source), $source['columns']);
+        }
 
         return [$query, collect()];
     }
@@ -752,11 +755,11 @@ class MetaDataController extends Controller
      * The most records one request may list: 100, more when the grid offers bigger page sizes
      * (json_config.page_sizes, up to 500), and NO_PAGES_MAX when it has no pages at all.
      */
-    private static function maxPerPage(Meta $meta): int
+    private static function maxPerPage(Meta $meta, Request $request): int
     {
         $config = $meta->json_config ?? [];
         // A map shows all its pins at once.
-        if (($config['pagination'] ?? true) === false || MetaSettings::typeCode($meta->type_id) === 'map') {
+        if (($config['pagination'] ?? true) === false || self::viewType($meta, $request) === 'map') {
             return self::NO_PAGES_MAX;
         }
         $sizes = array_intersect((array) ($config['page_sizes'] ?? []), self::PAGE_SIZE_CHOICES);
@@ -1404,24 +1407,54 @@ class MetaDataController extends Controller
         }
     }
 
-    /** A map keeps only records that have a place (its location_field filled in). */
-    private function onMap($query, Meta $meta, array $columns): void
+    /** The meta's type, or for a model the view it is read for (?view=calendar, gantt or map). */
+    private static function viewType(Meta $meta, Request $request): ?string
     {
-        $location = $meta->json_config['location_field'] ?? null;
-        if (MetaSettings::typeCode($meta->type_id) !== 'map' || ! is_string($location) || ! in_array($location, $columns, true)) {
+        $type = MetaSettings::typeCode($meta->type_id);
+
+        return $type === 'model' && in_array($request->query('view'), ['calendar', 'gantt', 'map'], true) ? $request->query('view') : $type;
+    }
+
+    /**
+     * Which fields place the records of a calendar, gantt or map. A model keeps them per view
+     * (json_config.view_calendar…); left automatic, they are the first that fit, as the screens pick them.
+     *
+     * @return array<string, mixed>
+     */
+    private static function viewConfig(Request $request, Meta $meta, array $source): array
+    {
+        $config = $meta->json_config ?? [];
+        $view = self::viewType($meta, $request);
+        if ($view === 'model' || ! $meta->isModel()) {
+            return $config;
+        }
+        $dates = $source['params']->whereIn('data_type', ['date', 'datetime'])->pluck('field_path');
+
+        return ((array) ($config["view_{$view}"] ?? [])) + array_filter([
+            'start_field' => $dates->first(),
+            'end_field' => $view === 'gantt' ? $dates->get(1) : null,
+            'location_field' => $source['params']->firstWhere('data_type', 'map')?->field_path,
+        ]);
+    }
+
+    /** A map keeps only records that have a place (its location_field filled in). */
+    private function onMap($query, array $config, array $columns): void
+    {
+        $location = $config['location_field'] ?? null;
+        if (! is_string($location) || ! in_array($location, $columns, true)) {
             return;
         }
         $query->whereNotNull($location)->where(DbDialect::text($location), '<>', '');
     }
 
     /** Keeps records overlapping [from, to). One with no end is treated as ending when it starts. */
-    private function inRange($query, Meta $meta, array $columns, mixed $from, mixed $to): void
+    private function inRange($query, array $config, array $columns, mixed $from, mixed $to): void
     {
-        $start = $meta->json_config['start_field'] ?? null;
+        $start = $config['start_field'] ?? null;
         if (! is_string($start) || ! in_array($start, $columns, true)) {
             return;
         }
-        $end = $meta->json_config['end_field'] ?? null;
+        $end = $config['end_field'] ?? null;
         $end = is_string($end) && in_array($end, $columns, true) ? $end : null;
 
         if (is_string($to) && strtotime($to) !== false) {

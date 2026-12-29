@@ -27,7 +27,7 @@ class DocumentController extends Controller
         $this->report($meta);
         Access::require($request->user(), $meta, 'view');
 
-        return response()->json(['layout' => Documents::layoutOf($meta), 'saved' => is_array($meta->json_config['layout'] ?? null)]);
+        return response()->json(['layout' => Documents::layoutOf($meta), 'saved' => is_array(Documents::settings($meta)['layout'] ?? null)]);
     }
 
     /** PUT /metas/{meta}/layout */
@@ -41,7 +41,8 @@ class DocumentController extends Controller
             'number_field' => ['sometimes', 'nullable', 'string', 'max:64'],
         ]);
         $layout = Documents::normalize($request->input('layout'));
-        $meta->update(['json_config' => array_merge($meta->json_config ?? [], ['layout' => $layout], $request->only(['title', 'number_field']))]);
+        $settings = array_merge(Documents::settings($meta), ['layout' => $layout], $request->only(['title', 'number_field']));
+        $meta->update(['json_config' => $meta->isModel() ? array_merge($meta->json_config ?? [], ['report' => $settings]) : $settings]);
 
         return response()->json(['layout' => $layout, 'saved' => true]);
     }
@@ -128,7 +129,7 @@ class DocumentController extends Controller
 
     private function report(Meta $meta): void
     {
-        abort_unless($meta->type?->code === 'report', 422, 'Only report metas print as documents.');
+        abort_unless(Documents::prints($meta), 422, 'Only report and model metas print as documents.');
     }
 
     private function pdf(string $bytes, string $name, bool $download): Response

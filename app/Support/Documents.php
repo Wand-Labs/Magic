@@ -29,6 +29,9 @@ use Illuminate\Support\Str;
  */
 class Documents
 {
+    /** Params that print as a table of lines: a report's details, a model's workspace sections. */
+    private const LINES = ['detail', 'subgrid'];
+
     public const SIZES = ['A4' => [210, 297], 'A5' => [148, 210], 'Letter' => [215.9, 279.4], 'Legal' => [215.9, 355.6]];
 
     public const FONTS = ['sans' => 'DejaVu Sans', 'serif' => 'DejaVu Serif', 'mono' => 'DejaVu Sans Mono'];
@@ -207,7 +210,7 @@ class Documents
      */
     public static function starter(Meta $meta): array
     {
-        $config = $meta->json_config ?? [];
+        $config = self::settings($meta);
         $params = MetaParam::inFormOrder(MetaParam::where('main_meta_id', $meta->id)->where('is_show', true)->orderBy('order_number')->get());
         $number = $config['number_field'] ?? null;
         $width = 180;
@@ -223,7 +226,7 @@ class Documents
         }
         $heading[] = $el('line', 0, 19, $width, 0);
 
-        $fields = $params->filter(fn ($p) => ! in_array($p->data_type, ['detail', 'signature'], true) && $p->field_path !== $number && empty($p->json_config['total']))->values();
+        $fields = $params->filter(fn ($p) => ! in_array($p->data_type, [...self::LINES, 'signature', 'button'], true) && $p->field_path !== $number && empty($p->json_config['total']))->values();
         $boxes = [];
         foreach ($fields as $i => $p) {
             $boxes[] = $el('field', ($i % 2) * 92, intdiv($i, 2) * 7, 88, 6, [
@@ -241,9 +244,11 @@ class Documents
         if ($boxes) {
             $sections[] = ['id' => Str::random(8), 'kind' => 'free', 'height' => ceil(count($boxes) / 2) * 7 + 4, 'elements' => $boxes];
         }
-        foreach ($params->where('data_type', 'detail') as $detail) {
+        foreach ($params->whereIn('data_type', self::LINES) as $detail) {
             $lineParams = $detail->ref_meta_id
-                ? MetaParam::where('main_meta_id', $detail->ref_meta_id)->where('is_show', true)->where('data_type', '!=', 'detail')->orderBy('order_number')->get()
+                ? MetaParam::where('main_meta_id', $detail->ref_meta_id)->where('is_show', true)->whereNotIn('data_type', self::LINES)->orderBy('order_number')->get()
+                    // The lookup back to this record says the same on every line.
+                    ->reject(fn ($p) => $p->is_select && $p->ref_meta_id === $meta->id)->values()
                 : collect();
             $numeric = fn ($p) => in_array($p->data_type, ['integer', 'decimal'], true) && ! $p->is_select;
             $columns = $lineParams->map(fn ($p) => [
@@ -286,10 +291,22 @@ class Documents
         ]);
     }
 
+    /** Whether records of this meta print as documents: a report's, and a model's own. */
+    public static function prints(?Meta $meta): bool
+    {
+        return $meta?->type?->code === 'report' || (bool) $meta?->isModel();
+    }
+
+    /** The layout, title and number_field: a report's json_config, a model's under its report key. */
+    public static function settings(Meta $meta): array
+    {
+        return ($meta->isModel() ? ($meta->json_config['report'] ?? null) : $meta->json_config) ?? [];
+    }
+
     /** The meta's layout, or a starter one while none is saved. */
     public static function layoutOf(Meta $meta): array
     {
-        $layout = $meta->json_config['layout'] ?? null;
+        $layout = self::settings($meta)['layout'] ?? null;
 
         return is_array($layout) ? self::normalize($layout) : self::starter($meta);
     }
@@ -304,7 +321,36 @@ class Documents
      */
     public static function record(Meta $meta, string|int $id, ?User $user): array
     {
-        return self::recordFrom(MetaParam::where('main_meta_id', $meta->id)->get(), MetaDataController::recordAs($user, $meta, $id));
+        $params = MetaParam::where('main_meta_id', $meta->id)->get();
+        $row = MetaDataController::recordAs($user, $meta, $id);
+        if ($meta->isModel()) {
+            foreach ($params->where('data_type', 'subgrid')->whereNotNull('ref_meta_id') as $section) {
+                $row[$section->field_path] = self::linkedRows($meta, $section, $row, $user);
+            }
+        }
+
+        return self::recordFrom($params, $row);
+    }
+
+    /**
+     * The rows of a model's workspace section that belong to this record, found as the workspace
+     * finds them: by its scope, else by the linked meta's lookup to the model. None the person may not see.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function linkedRows(Meta $model, MetaParam $section, array $row, ?User $user): array
+    {
+        $linked = Meta::find($section->ref_meta_id);
+        if (! in_array($linked?->type?->code, ['datagrid', 'model'], true) || ! Access::canReadRecords($user, $linked->id)) {
+            return [];
+        }
+        $map = (array) ($section->json_config['scope'] ?? []);
+        if ($map === [] && ($lookup = MetaParam::where('main_meta_id', $linked->id)->where('is_select', true)->where('ref_meta_id', $model->id)->orderBy('order_number')->first())) {
+            $map = [$lookup->field_path => $lookup->valueField()];
+        }
+        $scope = array_map(fn ($from) => $row[$from] ?? null, $map);
+
+        return $scope === [] || in_array(null, $scope, true) ? [] : MetaDataController::rowsAs($user, $linked, ['scope' => $scope]);
     }
 
     /**
@@ -319,7 +365,7 @@ class Documents
         $names = self::names($params, collect([$row]))[0] ?? [];
 
         $lines = [];
-        foreach ($params->where('data_type', 'detail') as $detail) {
+        foreach ($params->whereIn('data_type', self::LINES) as $detail) {
             $rows = $row[$detail->field_path] ?? [];
             $rows = is_array($rows) && ! array_is_list($rows) ? [$rows] : (array) $rows;
             $lineParams = $detail->ref_meta_id ? MetaParam::where('main_meta_id', $detail->ref_meta_id)->get() : collect();
@@ -362,9 +408,9 @@ class Documents
     public static function sample(Meta $meta): array
     {
         $params = MetaParam::where('main_meta_id', $meta->id)->get();
-        $values = $params->where('data_type', '!=', 'detail')->mapWithKeys(fn ($p) => [$p->field_path => '['.($p->label_name ?: $p->field_path).']'])->all();
+        $values = $params->whereNotIn('data_type', self::LINES)->mapWithKeys(fn ($p) => [$p->field_path => '['.($p->label_name ?: $p->field_path).']'])->all();
         $lines = [];
-        foreach ($params->where('data_type', 'detail') as $detail) {
+        foreach ($params->whereIn('data_type', self::LINES) as $detail) {
             $lineParams = $detail->ref_meta_id ? MetaParam::where('main_meta_id', $detail->ref_meta_id)->get() : collect();
             $line = $lineParams->mapWithKeys(fn ($p) => [$p->field_path => in_array($p->data_type, ['integer', 'decimal', 'number'], true) ? 1 : '['.($p->label_name ?: $p->field_path).']'])->all();
             $lines[$detail->field_path] = array_fill(0, 3, ['values' => $line + ['amount' => 1], 'names' => []]);
@@ -720,9 +766,9 @@ class Documents
     /** The PDF's file name: "Purchase order PO-261021001.pdf". */
     public static function fileName(Meta $meta, array $record): string
     {
-        $number = $meta->json_config['number_field'] ?? null;
+        $number = self::settings($meta)['number_field'] ?? null;
         $value = $number ? ($record['values'][$number] ?? null) : ($record['values']['id'] ?? null);
-        $name = trim(($meta->json_config['title'] ?? $meta->name).' '.(is_scalar($value) ? $value : ''));
+        $name = trim((self::settings($meta)['title'] ?? $meta->name).' '.(is_scalar($value) ? $value : ''));
 
         return preg_replace('/[\\\\\/:*?"<>|]+/', '-', $name).'.pdf';
     }

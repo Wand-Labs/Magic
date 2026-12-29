@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\Schema;
  *   tabs       tab_style → metas.style
  *   datagrid, calendar  filter_layout → metas.filter_layout
  *   workspace  header and title_field → params of type "header" (is_label: the title field)
+ *   model      tabs → params of type "tab" (label_name, ref_meta_id: the meta it shows, render_type: the
+ *              model's own view it shows instead, json_config: the values it is kept to)
  *   any        drilldown → a param of type "drilldown" (ref_meta_id: the meta it opens, label_name,
  *              render_type: where it opens), its values passed in meta_meta_map; a column's
  *              drilldown is such a param under the column (parent_id)
@@ -31,7 +33,12 @@ use Illuminate\Support\Facades\Schema;
 class MetaSettings
 {
     /** Param types that hold settings (see the class comment), never fields. */
-    public const PARAM_TYPES = ['drilldown', 'header'];
+    public const PARAM_TYPES = ['drilldown', 'header', 'tab'];
+
+    /** A tab param's field_path: another meta's, or the model's own records. */
+    private const LINKED_TAB = 'linked_tab';
+
+    private const OWN_TAB = 'own_tab';
 
     public const GRID_KEYS = [
         'sort', 'group_by', 'frozen_columns', 'row_numbers', 'row_height', 'row_actions',
@@ -260,6 +267,9 @@ class MetaSettings
                     $config['title_field'] = $title->field_path;
                 }
             }
+            if ($type === 'model' && $params->contains('data_type', 'tab')) {
+                $config['tabs'] = $params->where('data_type', 'tab')->map(fn (MetaParam $p) => self::tabOf($p))->filter()->values()->all();
+            }
         }
 
         return $config;
@@ -410,6 +420,11 @@ class MetaSettings
             if ($type === 'workspace' && ($replace || $has('header') || $has('title_field'))) {
                 self::saveHeader($metaId, $config['header'] ?? null, $config['title_field'] ?? null);
                 unset($config['header'], $config['title_field']);
+            }
+
+            if ($type === 'model' && ($replace || $has('tabs'))) {
+                self::saveTabs($metaId, $config['tabs'] ?? null);
+                unset($config['tabs']);
             }
 
             if ($replace || $has('drilldown') || self::oldDrilldownLinks($metaId, null)->exists()) {
@@ -854,6 +869,39 @@ class MetaSettings
             DB::table('meta_params')->insert([
                 'main_meta_id' => $metaId, 'order_number' => $i + 1, 'field_path' => $row['field'], 'param_name' => $row['field'],
                 'data_type' => 'header', 'is_show' => $row['show'], 'is_label' => $row['field'] === $title,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    }
+
+    /** A model's tab: {label, meta_id, view, fixed: {field: value}}; null when the meta it showed was deleted. */
+    private static function tabOf(MetaParam $param): ?array
+    {
+        if ($param->field_path === self::LINKED_TAB && ! $param->ref_meta_id) {
+            return null;
+        }
+        $raw = $param->getAttributes()['json_config'] ?? null;
+        $fixed = is_string($raw) && $raw !== '' ? (json_decode($raw, true)['fixed'] ?? []) : [];
+
+        return ['label' => $param->label_name, 'meta_id' => $param->ref_meta_id, 'view' => $param->render_type, 'fixed' => (object) $fixed];
+    }
+
+    /** Saves a model's tabs as tab params, in order; one without a meta shows the model's own records. */
+    private static function saveTabs(int $metaId, mixed $tabs): void
+    {
+        DB::table('meta_params')->where('main_meta_id', $metaId)->where('data_type', 'tab')->delete();
+        foreach (array_values(array_filter(is_array($tabs) ? $tabs : [], 'is_array')) as $i => $tab) {
+            $target = self::metaId($tab['meta_id'] ?? null);
+            if ($target === null && ! empty($tab['meta_id'])) {
+                continue;
+            }
+            $fixed = array_filter((array) ($tab['fixed'] ?? []), fn ($v) => is_scalar($v) && (string) $v !== '');
+            $name = $target ? self::LINKED_TAB : self::OWN_TAB;
+            DB::table('meta_params')->insert([
+                'main_meta_id' => $metaId, 'order_number' => $i + 1, 'field_path' => $name, 'param_name' => $name,
+                'label_name' => self::text($tab['label'] ?? null, 255), 'data_type' => 'tab', 'ref_meta_id' => $target,
+                'render_type' => $target ? null : self::text($tab['view'] ?? null, 50),
+                'json_config' => $fixed === [] ? null : json_encode(['fixed' => $fixed]), 'is_show' => false,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
         }

@@ -96,7 +96,7 @@
     "Only notification metas send notifications.": "Зөвхөн мэдэгдлийн мета мэдэгдэл илгээнэ.",
     "Only page metas are built from widgets.": "Зөвхөн хуудасны мета виджетээс бүтнэ.",
     "Only query metas have a query design.": "Зөвхөн асуулгын мета асуулгын загвартай.",
-    "Only report metas print as documents.": "Зөвхөн тайлангийн мета баримт болж хэвлэгдэнэ.",
+    "Only report and model metas print as documents.": "Зөвхөн тайлан болон модель мета баримт болж хэвлэгдэнэ.",
     "Only stage queries run like this.": "Зөвхөн үе шатны асуулга ингэж ажиллана.",
     "Only statement metas have statements.": "Зөвхөн тайлангийн (statement) мета тайлантай.",
     "Only theme metas have theme settings.": "Зөвхөн загварын мета загварын тохиргоотой.",
