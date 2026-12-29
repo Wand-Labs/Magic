@@ -750,5 +750,9 @@
     "Line :n: the account does not exist.": ":n-р мөр: данс олдсонгүй.",
     "Sub number :sub: debit and credit differ by :diff.": "Дэд дугаар :sub: дебет, кредит :diff-аар зөрж байна.",
     "The general ledger tables (objects, fin_account, gl_book, gl_book_dtl) are missing.": "Ерөнхий дэвтрийн хүснэгтүүд (objects, fin_account, gl_book, gl_book_dtl) алга байна.",
-    "You may not fill this form.": "Та энэ маягтыг бөглөх эрхгүй."
+    "You may not fill this form.": "Та энэ маягтыг бөглөх эрхгүй.",
+    "\":field\" is not a column of this grid.": "\":field\" нь энэ хүснэгтийн багана биш байна.",
+    "\":field\" cannot be grouped by :period.": "\":field\"-г :period-оор бүлэглэх боломжгүй.",
+    "Only numbers can be added up or averaged.": "Зөвхөн тоон баганыг нэмэх, дундажлах боломжтой.",
+    "More than :count columns. Put that field in the rows, group a date by month or year, or filter the records.": ":count-аас олон багана гарлаа. Тэр талбарыг мөрөнд тавих, огноог сар эсвэл жилээр бүлэглэх, эсвэл бичлэгээ шүүнэ үү."
 }

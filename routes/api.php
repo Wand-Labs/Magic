@@ -414,6 +414,7 @@ $publicRoutes = function () {
     Route::get('/metas/{meta}/data', [MetaDataController::class, 'index']);
     Route::get('/metas/{meta}/statement', [MetaDataController::class, 'statement']);
     Route::get('/metas/{meta}/facets', [MetaDataController::class, 'facets']);
+    Route::get('/metas/{meta}/pivot', [MetaDataController::class, 'pivot']);
     Route::post('/metas/{meta}/data', [MetaDataController::class, 'store']);
     Route::get('/metas/{meta}/autonumber', [MetaDataController::class, 'autonumber']);
     Route::get('/metas/{meta}/data/{id}', [MetaDataController::class, 'show'])->where('id', '[A-Za-z0-9_.:-]+');

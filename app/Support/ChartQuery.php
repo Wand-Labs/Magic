@@ -328,7 +328,7 @@ class ChartQuery
     }
 
     /** A date column as its period: 2026-10-20, 2026-W43, 2026-10, 2026-Q4 or 2026. */
-    private static function bucket(Builder $query, string $column, string $bucket): string
+    public static function bucket(Builder $query, string $column, string $bucket): string
     {
         $c = $query->getGrammar()->wrap($column);
 
@@ -428,7 +428,7 @@ class ChartQuery
         return $value === null ? null : (string) $value;
     }
 
-    private static function number(mixed $value): ?float
+    public static function number(mixed $value): ?float
     {
         return is_numeric($value) ? round((float) $value, 4) : null;
     }

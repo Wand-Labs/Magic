@@ -1,0 +1,96 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Meta;
+use App\Models\MetaParam;
+use App\Models\MetaType;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+/** A grid's or model's records grouped down the rows and across the columns the user picked. */
+class GridPivotTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private int $sales;
+
+    private int $shop;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Sanctum::actingAs(User::factory()->admin()->create());
+        $shops = $this->model('pv_shops', [['name', 'string', ['is_label' => true]]]);
+        $this->sales = $this->model('pv_sales', [
+            ['shop_id', 'integer', ['is_select' => true, 'ref_meta_id' => $shops]],
+            ['kind', 'string', ['is_criteria' => true]],
+            ['sold_on', 'date', []],
+            ['paid', 'boolean', []],
+            ['amount', 'decimal', []],
+            ['pin', 'string', ['render_type' => 'secret']],
+        ]);
+        $this->shop = DB::table('pv_shops')->insertGetId(['name' => 'North']);
+        foreach ([[$this->shop, 'tea', '2026-01-05', true, 10], [$this->shop, 'tea', '2026-01-20', false, 20], [$this->shop, 'nut', '2026-02-01', true, 5], [null, 'tea', '2026-02-02', true, 60]] as [$shop, $kind, $on, $paid, $amount]) {
+            DB::table('pv_sales')->insert(['shop_id' => $shop, 'kind' => $kind, 'sold_on' => $on, 'paid' => $paid, 'amount' => $amount]);
+        }
+    }
+
+    /** @param list<array{0: string, 1: string, 2: array<string, mixed>}> $fields */
+    private function model(string $code, array $fields): int
+    {
+        $model = Meta::create(['code' => $code, 'name' => $code, 'type_id' => MetaType::where('code', 'model')->value('id'), 'is_active' => true]);
+        foreach ($fields as $i => [$field, $type, $extra]) {
+            MetaParam::create($extra + ['main_meta_id' => $model->id, 'order_number' => $i + 1, 'field_path' => $field, 'param_name' => $field, 'data_type' => $type, 'is_show' => true]);
+        }
+        $this->postJson("/api/metas/{$model->id}/structure/apply")->assertOk();
+
+        return $model->id;
+    }
+
+    public function test_records_are_grouped_and_added_up_with_true_totals(): void
+    {
+        $pivot = $this->getJson("/api/metas/{$this->sales}/pivot?rows[]=shop_id&cols[]=sold_on:month&agg=avg&value=amount")->assertOk()->json();
+
+        $this->assertSame([[$this->shop], [null]], array_column($pivot['rows'], 'key'));
+        $this->assertSame([['2026-01'], ['2026-02']], array_column($pivot['cols'], 'key'));
+        $this->assertEquals([[0, 0, 15, 1], [0, 1, 5, 1], [1, 1, 60, 1]], $pivot['cells']);
+        // From the records, not an average of averages.
+        $this->assertEquals([11.6667, 60], array_column($pivot['rows'], 'value'));
+        $this->assertEquals(23.75, $pivot['total']);
+        $this->assertSame(['shop_id' => [$this->shop => 'North']], $pivot['labels']);
+    }
+
+    public function test_it_shows_a_value_as_it_is_and_says_how_many_differ(): void
+    {
+        $pivot = $this->getJson("/api/metas/{$this->sales}/pivot?rows[]=kind&agg=show&value=shop_id")->assertOk()->json();
+        $this->assertSame([['nut'], ['tea']], array_column($pivot['rows'], 'key'));
+        $this->assertSame([$this->shop, $this->shop], array_column($pivot['rows'], 'value'));
+        $this->assertSame('North', $pivot['labels']['shop_id'][$this->shop]);
+
+        $this->getJson("/api/metas/{$this->sales}/pivot?rows[]=kind&agg=show&value=paid")->assertOk()
+            ->assertJsonPath('rows.0.different', 1)->assertJsonPath('rows.1.different', 2);
+    }
+
+    public function test_the_grids_filters_and_scope_hold(): void
+    {
+        $this->getJson("/api/metas/{$this->sales}/pivot?rows[]=paid&agg=count&filter[kind]=tea&scope[shop_id]={$this->shop}")->assertOk()
+            ->assertJsonPath('total', 2)->assertJsonCount(2, 'rows');
+    }
+
+    public function test_it_refuses_what_cannot_be_grouped_or_added_up(): void
+    {
+        foreach ([
+            'rows[]=nope&agg=count', 'rows[]=pin&agg=count', 'rows[]=kind&agg=show&value=pin', 'rows[]=kind:month&agg=count', 'rows[]=sold_on:x&agg=count',
+            'rows[]=kind&agg=sum&value=kind', 'rows[]=kind&agg=sum', 'rows[]=kind&agg=drop&value=amount', 'rows=kind&agg=count',
+        ] as $query) {
+            $this->getJson("/api/metas/{$this->sales}/pivot?{$query}")->assertUnprocessable();
+        }
+        DB::table('pv_sales')->insert(array_map(fn (int $i) => ['kind' => "k{$i}"], range(1, 101)));
+        $this->getJson("/api/metas/{$this->sales}/pivot?cols[]=kind&agg=count")->assertUnprocessable();
+        $this->getJson("/api/metas/{$this->sales}/pivot?rows[]=kind&agg=count")->assertOk()->assertJsonPath('total', 105);
+    }
+}

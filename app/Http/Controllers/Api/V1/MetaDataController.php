@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\WfmStatus;
 use App\Support\Access;
 use App\Support\Autonumber;
+use App\Support\ChartQuery;
 use App\Support\Consolidate;
 use App\Support\Contents;
 use App\Support\Criteria;
@@ -43,6 +44,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -218,6 +220,135 @@ class MetaDataController extends Controller
         }
 
         return response()->json((object) $facets);
+    }
+
+    /** A pivot shows up to this many rows (it then says there are more) and refuses more columns than this. */
+    public const PIVOT_ROWS = 500;
+
+    public const PIVOT_COLUMNS = 100;
+
+    /**
+     * GET /metas/{meta}/pivot?rows[]=&cols[]=&agg=&value=&search=&filter[field]=&scope[field]=
+     *
+     * Every record the grid's filters leave, grouped by the fields the user picked: down the
+     * rows, across the columns. A date field may be grouped by period (needed_by:month). agg is
+     * count (of records), sum, avg, min, max, or show: the value itself, with how many different
+     * ones a cell has. Totals are worked out from the records, so an average's total is right.
+     *
+     * @return JsonResponse {rows: [{key: [], value, different}], cols: (as rows), cells: [[row, col, value, different]], total, labels: {field: {value: name}} of lookups, truncated, missing_filters}
+     */
+    public function pivot(Request $request, Meta $meta): JsonResponse
+    {
+        Access::requireRecords($request->user(), $meta);
+        $data = $request->validate([
+            'rows' => ['sometimes', 'array', 'max:4'],
+            'rows.*' => ['string', 'distinct'],
+            'cols' => ['sometimes', 'array', 'max:3'],
+            'cols.*' => ['string', 'distinct'],
+            'agg' => ['required', Rule::in(['count', 'sum', 'avg', 'min', 'max', 'show'])],
+            'value' => ['required_unless:agg,count', 'nullable', 'string'],
+        ]);
+        $source = $this->source($meta);
+        [$query, $missing] = $this->filtered($request, $meta, $source);
+        $empty = ['rows' => [], 'cols' => [], 'cells' => [], 'total' => null, 'labels' => (object) [], 'truncated' => false, 'missing_filters' => $missing];
+        if ($missing->isNotEmpty()) {
+            return response()->json($empty);
+        }
+
+        $secret = SecretFields::of($source['params'], $source['table']);
+        $column = function (string $field) use ($source, $secret): string {
+            abort_unless(in_array($field, $source['columns'], true) && ! in_array($field, $secret, true), 422, __('":field" is not a column of this grid.', ['field' => $field]));
+
+            return $field;
+        };
+        $group = function (string $picked) use ($query, $column, $source): string {
+            [$field, $bucket] = array_pad(explode(':', $picked, 2), 2, null);
+            $column($field);
+            if ($bucket === null) {
+                return $query->getGrammar()->wrap($field);
+            }
+            $type = $source['params']->firstWhere('field_path', $field)?->data_type;
+            abort_unless(in_array($bucket, ['day', 'week', 'month', 'quarter', 'year'], true) && in_array($type, ['date', 'datetime'], true), 422, __('":field" cannot be grouped by :period.', ['field' => $field, 'period' => $bucket]));
+
+            return ChartQuery::bucket($query, $field, $bucket);
+        };
+        $rows = array_map($group, array_values($data['rows'] ?? []));
+        $cols = array_map($group, array_values($data['cols'] ?? []));
+
+        $agg = $data['agg'];
+        $number = in_array($agg, ['count', 'sum', 'avg'], true);
+        $select = 'COUNT(*) AS v';
+        if ($agg !== 'count') {
+            $param = $source['params']->firstWhere('field_path', $column($data['value']));
+            abort_if($number && ! in_array($param?->data_type, ['integer', 'decimal'], true), 422, __('Only numbers can be added up or averaged.'));
+            $value = $query->getGrammar()->wrap($data['value']);
+            // PostgreSQL has no smallest or largest boolean.
+            $value = $param?->data_type === 'boolean' ? "CASE WHEN {$value} THEN 1 WHEN NOT {$value} THEN 0 END" : $value;
+            $select = $agg === 'show' ? "MIN({$value}) AS v, COUNT(DISTINCT {$value}) AS n" : strtoupper($agg)."({$value}) AS v";
+        }
+
+        $run = function (array $by, int $limit) use ($query, $select): Collection {
+            $names = array_map(fn (string $sql, int $i) => "{$sql} AS g{$i}", $by, array_keys($by));
+
+            return $this->read(function () use ($query, $select, $by, $names, $limit) {
+                $grouped = DB::query()->fromSub(clone $query, 'f')->selectRaw(implode(', ', [...$names, $select]));
+                foreach ($by as $sql) {
+                    $grouped->groupByRaw($sql)->orderByRaw($sql);
+                }
+
+                return $grouped->limit($limit)->get();
+            });
+        };
+        $shown = fn (object $r) => $number ? ChartQuery::number($r->v) : $r->v;
+        $keyOf = fn (object $r, int $from, int $count) => array_map(fn (int $i) => $r->{"g{$i}"}, $count ? range($from, $from + $count - 1) : []);
+        $head = fn (Collection $found, int $count) => $found->map(fn (object $r) => ['key' => $keyOf($r, 0, $count), 'value' => $shown($r), 'different' => (int) ($r->n ?? 1)])->values();
+
+        $columns = $cols ? $run($cols, self::PIVOT_COLUMNS + 1) : collect();
+        abort_if($columns->count() > self::PIVOT_COLUMNS, 422, __('More than :count columns. Put that field in the rows, group a date by month or year, or filter the records.', ['count' => self::PIVOT_COLUMNS]));
+        $lines = $rows ? $run($rows, self::PIVOT_ROWS + 1) : collect();
+        $truncated = $lines->count() > self::PIVOT_ROWS;
+        $lines = $lines->take(self::PIVOT_ROWS);
+
+        $cells = [];
+        if ($rows && $cols) {
+            $rowAt = $lines->map(fn (object $r) => json_encode($keyOf($r, 0, count($rows))))->flip();
+            $colAt = $columns->map(fn (object $r) => json_encode($keyOf($r, 0, count($cols))))->flip();
+            // In the rows' order, so the limit only leaves out cells of rows that are not shown.
+            foreach ($run([...$rows, ...$cols], self::PIVOT_ROWS * self::PIVOT_COLUMNS) as $r) {
+                $row = $rowAt[json_encode($keyOf($r, 0, count($rows)))] ?? null;
+                $col = $colAt[json_encode($keyOf($r, count($rows), count($cols)))] ?? null;
+                if ($row !== null && $col !== null) {
+                    $cells[] = [$row, $col, $shown($r), (int) ($r->n ?? 1)];
+                }
+            }
+        }
+
+        // The names of the looked-up records, however many the lookup has.
+        $labels = [];
+        $named = function (string $field, Collection $values) use (&$labels, $source): void {
+            $param = $source['params']->firstWhere('field_path', $field);
+            $names = $param ? self::lookupNames($param, $values->map(fn (mixed $v) => (object) [$field => $v])) : [];
+            if ($names) {
+                $labels[$field] = ($labels[$field] ?? []) + $names;
+            }
+        };
+        foreach ([[$data['rows'] ?? [], $lines], [$data['cols'] ?? [], $columns]] as [$fields, $found]) {
+            foreach (array_values($fields) as $i => $field) {
+                $named($field, $found->pluck("g{$i}"));
+            }
+        }
+        if ($agg === 'show') {
+            $named($data['value'], $lines->pluck('v')->merge($columns->pluck('v'))->merge(array_column($cells, 2)));
+        }
+
+        return response()->json([
+            'rows' => $head($lines, count($rows)),
+            'cols' => $head($columns, count($cols)),
+            'cells' => $cells,
+            'total' => $shown($run([], 1)->first()),
+            'labels' => (object) array_map(fn (array $names) => (object) $names, $labels),
+            'truncated' => $truncated,
+        ] + $empty);
     }
 
     /**
