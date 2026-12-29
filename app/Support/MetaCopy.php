@@ -114,7 +114,10 @@ class MetaCopy
                 }
                 foreach (array_keys($part['refs']) as $column) {
                     $target = $part['refs'][$column][0];
-                    if (isset($row[$column], $maps[$target][$row[$column]])) {
+                    if ($name === 'actions' && (int) $row[$column] === $from) {
+                        // A model's buttons open the model itself: the copy's open the copy.
+                        $row[$column] = $to;
+                    } elseif (isset($row[$column], $maps[$target][$row[$column]])) {
                         $row[$column] = $maps[$target][$row[$column]];
                     }
                 }

@@ -69,6 +69,12 @@ class Meta extends Model
         return $this->belongsTo(MetaType::class, 'type_id');
     }
 
+    /** A model makes its own table (Structure) and is the grid, form, get and Excel import over it. */
+    public function isModel(): bool
+    {
+        return $this->type?->code === 'model';
+    }
+
     /** For a widget meta: the library entry it is; its json_config holds the prop values. */
     public function widget(): BelongsTo
     {

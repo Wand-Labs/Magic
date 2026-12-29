@@ -64,7 +64,7 @@ class ExcelImportController extends Controller
     private function importMeta(Meta $meta): Meta
     {
         $meta->loadMissing('type');
-        abort_unless($meta->type?->code === 'excel_import', 422, 'Only Excel import metas import files.');
+        abort_unless($meta->type?->code === 'excel_import' || $meta->isModel(), 422, 'Only Excel import and model metas import files.');
 
         return $meta;
     }

@@ -83,7 +83,7 @@ class MetaDataController extends Controller
     public const READ_ONLY_TABLES = ['integrations', 'bank_transactions'];
 
     /** Meta types that read records. A report prints one record, with its details' lines. */
-    private const DATA_TYPES = ['datagrid', 'form', 'calendar', 'gantt', 'statement', 'report', 'map'];
+    private const DATA_TYPES = ['datagrid', 'form', 'calendar', 'gantt', 'statement', 'report', 'map', 'model'];
 
     /** A statement shows every row up to this many; past it, it says to narrow the filters. */
     public const STATEMENT_ROWS = 5000;
@@ -516,12 +516,16 @@ class MetaDataController extends Controller
     /**
      * GET /metas/{meta}/fill?params[name]=value
      * Runs a get meta's query with these named parameters (plus :user_id and :today) and
-     * returns its first row: the values a form opens with. No row gives {}.
+     * returns its first row: the values a form opens with. No row gives {}. A model gives its
+     * newest record with these values in its columns.
      */
     public function fill(Request $request, Meta $meta): JsonResponse
     {
         Access::require($request->user(), $meta, 'view');
         $meta->loadMissing('type');
+        if ($meta->isModel()) {
+            return $this->fillFromModel($request, $meta);
+        }
         abort_unless($meta->type?->code === 'get', 422, 'Only get metas fill forms.');
         $sql = trim((string) $meta->query_string);
         abort_if($sql === '', 422, 'This get meta has no query yet.');
@@ -530,6 +534,30 @@ class MetaDataController extends Controller
         $row = $this->read(fn () => DB::selectOne($sql, $bindings));
 
         return response()->json($row ?? (object) []);
+    }
+
+    private function fillFromModel(Request $request, Meta $meta): JsonResponse
+    {
+        Access::requireRecords($request->user(), $meta);
+        $source = $this->source($meta, true);
+        $values = $this->filters($request, 'params');
+        $unknown = array_diff(array_keys($values), $source['columns']);
+        abort_if($unknown !== [], 422, __('":field" is not a column of this model.', ['field' => implode(', ', $unknown)]));
+        // Nothing to look for, e.g. on a new record: no record, not just any.
+        if ($values === [] || in_array('', $values, true)) {
+            return response()->json((object) []);
+        }
+        // Encrypted, so they never match; refusing keeps them out of the query log too.
+        abort_if(array_intersect(array_keys($values), SecretFields::of($source['params'], $source['table'])) !== [], 422, __('A secret field cannot be searched.'));
+        $row = $this->read(fn () => $this->withoutHidden(DB::table($source['table'])->select($source['columns'])->where($values), $source, $request)
+            ->orderByDesc($source['key'])->first());
+
+        if (! $row) {
+            return response()->json((object) []);
+        }
+        $this->requireOwnRecord($request, $meta, (int) $row->{$source['key']});
+
+        return response()->json($this->withFiles($meta, [$row], $source['key'])[0]);
     }
 
     /**
@@ -543,7 +571,7 @@ class MetaDataController extends Controller
         Access::requireRecords($request->user(), $meta);
         abort_unless($action->grid_meta_id === $meta->id && $action->action === 'consolidate', 404);
         $form = Meta::with('type')->find($action->form_meta_id);
-        abort_unless($form?->type?->code === 'form', 422, __('A consolidate button needs a form.'));
+        abort_unless($form?->type?->code === 'form' || $form?->isModel(), 422, __('A consolidate button needs a form.'));
         Access::require($request->user(), $form, 'create');
         $ids = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:500'], 'ids.*' => ['required', 'string', 'max:64']])['ids'];
 
@@ -1290,7 +1318,7 @@ class MetaDataController extends Controller
     private function source(Meta $meta, bool $forWrite = false): array
     {
         $meta->loadMissing('type');
-        abort_unless(in_array($meta->type?->code, self::DATA_TYPES, true), 422, 'Only datagrid, form, calendar, gantt, statement and report metas have data.');
+        abort_unless(in_array($meta->type?->code, self::DATA_TYPES, true), 422, 'Only datagrid, form, calendar, gantt, statement, report and model metas have data.');
         $origin = GridReuse::origin($meta);
         $own = $origin === $meta ? MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get() : GridReuse::params($meta);
         $sql = trim((string) $origin->query_string);

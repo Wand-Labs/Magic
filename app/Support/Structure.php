@@ -23,6 +23,9 @@ use Throwable;
  * Nothing changes until apply(). The first apply creates the table, which then belongs to the
  * structure (meta_structures); later ones add new columns and change edited ones. A column whose
  * param was removed is never dropped. A structure only touches a table it made itself.
+ *
+ * A model meta makes its table the same way, and is its own grid and form: the first apply gives
+ * it the buttons, not other metas.
  */
 class Structure
 {
@@ -122,7 +125,10 @@ class Structure
                 abort(422, __('The table could not be made: :error', ['error' => self::reason($e)]));
             }
             MetaStructure::create(['meta_id' => $meta->id, 'table_name' => $table, 'columns' => $specs, 'applied_at' => now(), 'applied_by' => $user?->id]);
-            $screens = $makeScreens ? self::screens($meta, $specs, $user) : ['grid_id' => null, 'form_id' => null];
+            if ($meta->isModel()) {
+                self::buttons($meta, $meta);
+            }
+            $screens = $makeScreens && ! $meta->isModel() ? self::screens($meta, $specs, $user) : ['grid_id' => null, 'form_id' => null];
 
             return ['changes' => $done] + $screens;
         }
@@ -328,18 +334,29 @@ class Structure
                 }
             }
 
-            // The grid's toolbar: Add, and Edit/Delete on the picked row (also on each row).
-            $buttons = [
-                ['action' => 'add', 'label' => 'Add', 'icon_cls' => 'plus', 'needs_row' => false, 'show_in_row' => false],
-                ['action' => 'edit', 'label' => 'Edit', 'icon_cls' => 'edit', 'needs_row' => true, 'show_in_row' => true, 'json_config' => ['params' => ['id' => 'id']]],
-                ['action' => 'delete', 'label' => 'Delete', 'icon_cls' => 'trash', 'needs_row' => true, 'show_in_row' => true, 'json_config' => ['params' => ['id' => 'id']]],
-            ];
-            foreach ($buttons as $i => $button) {
-                MetaAction::create($button + ['grid_meta_id' => $grid->id, 'form_meta_id' => $form->id, 'show_in_toolbar' => true, 'order_number' => $i + 1]);
-            }
+            self::buttons($grid, $form);
 
             return ['grid_id' => $grid->id, 'form_id' => $form->id];
         });
+    }
+
+    /** The grid's toolbar: Add, and Edit/Delete on the picked row (also on each row); a model also imports. */
+    private static function buttons(Meta $grid, Meta $form): void
+    {
+        if (MetaAction::where('grid_meta_id', $grid->id)->exists()) {
+            return;
+        }
+        $buttons = [
+            ['action' => 'add', 'label' => 'Add', 'icon_cls' => 'plus', 'needs_row' => false, 'show_in_row' => false],
+            ['action' => 'edit', 'label' => 'Edit', 'icon_cls' => 'edit', 'needs_row' => true, 'show_in_row' => true, 'json_config' => ['params' => ['id' => 'id']]],
+            ['action' => 'delete', 'label' => 'Delete', 'icon_cls' => 'trash', 'needs_row' => true, 'show_in_row' => true, 'json_config' => ['params' => ['id' => 'id']]],
+        ];
+        if ($grid->isModel()) {
+            $buttons[] = ['action' => 'import', 'label' => 'Import', 'icon_cls' => 'upload', 'needs_row' => false, 'show_in_row' => false];
+        }
+        foreach ($buttons as $i => $button) {
+            MetaAction::create($button + ['grid_meta_id' => $grid->id, 'form_meta_id' => $form->id, 'show_in_toolbar' => true, 'order_number' => $i + 1]);
+        }
     }
 
     private static function freeCode(string $code): string

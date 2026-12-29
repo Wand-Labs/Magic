@@ -376,7 +376,7 @@ class AssistantTools
     {
         $form = Meta::with('type:id,code')->find($id);
         abort_unless($form, 404, 'No such form.');
-        abort_unless(in_array($form->type?->code, ['form', 'datagrid'], true), 422, 'Records are added and changed through a form.');
+        abort_unless(in_array($form->type?->code, ['form', 'datagrid', 'model'], true), 422, 'Records are added and changed through a form.');
         Access::require($this->user, $form, $ability);
 
         return $form;

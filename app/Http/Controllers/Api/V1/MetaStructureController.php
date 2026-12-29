@@ -9,7 +9,7 @@ use App\Support\Structure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** A structure meta's table, for admins: what applying would change, and applying it (see Structure). */
+/** A structure or model meta's table, for admins: what applying would change, and applying it (see Structure). */
 class MetaStructureController extends Controller
 {
     /** GET /metas/{meta}/structure */
@@ -36,6 +36,6 @@ class MetaStructureController extends Controller
     private function requireStructure(Meta $meta): void
     {
         $meta->loadMissing('type');
-        abort_unless($meta->type?->code === 'structure', 422, 'Only structure metas make tables.');
+        abort_unless($meta->type?->code === 'structure' || $meta->isModel(), 422, 'Only structure and model metas make tables.');
     }
 }

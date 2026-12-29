@@ -46,7 +46,7 @@ class MetaSettings
     public const DRILLDOWN_FIELD = '_drilldown';
 
     /** Meta types whose drilldown is read back (the screens that open one). */
-    private const DRILL_TYPES = ['datagrid', 'chart', 'statement', 'gantt', 'calendar', 'map'];
+    private const DRILL_TYPES = ['datagrid', 'model', 'chart', 'statement', 'gantt', 'calendar', 'map'];
 
     /** What a style rule can make text, kept as a comma list in meta_styles.text_style. */
     private const TEXT_STYLES = ['bold', 'italic', 'underline'];

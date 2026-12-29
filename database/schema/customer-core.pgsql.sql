@@ -1380,6 +1380,8 @@ INSERT INTO "meta_types" ("id", "code", "name", "is_active", "description", "par
 -- @@
 INSERT INTO "meta_types" ("id", "code", "name", "is_active", "description", "parent_id") VALUES ('44', 'excel_import_upsert', 'Add or update rows', true, NULL, '17')
 -- @@
+INSERT INTO "meta_types" ("id", "code", "name", "is_active", "description", "parent_id") VALUES ('45', 'model', 'Model', true, 'Data kept in one meta: its params make the table, and are the columns of its grid, the fields of its form and the headings of its Excel import.', NULL)
+-- @@
 SELECT setval(pg_get_serial_sequence('meta_types', 'id'), (SELECT MAX(id) FROM "meta_types"))
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('0001_01_01_000000_create_tables', 1)
@@ -1391,3 +1393,5 @@ INSERT INTO "migrations" ("migration", "batch") VALUES ('0001_01_01_000002_add_k
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_28_000000_move_queries_and_scripts_out_of_metas', 1)
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_000000_create_bank_integration_tables', 1)
+-- @@
+INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_094703_add_model_meta_type', 1)

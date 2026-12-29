@@ -33,7 +33,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class ScriptRunController extends Controller
 {
-    public const TYPES = ['get', 'form', 'stage_query'];
+    public const TYPES = ['get', 'model', 'form', 'stage_query'];
 
     public function run(Request $request): JsonResponse
     {
@@ -48,7 +48,7 @@ class ScriptRunController extends Controller
 
         $params = array_map(fn ($v) => is_array($v) || is_object($v) ? $v : ($v === null ? null : (is_bool($v) ? (int) $v : (string) $v)), $data['params'] ?? []);
         $result = match ($type) {
-            'get' => MetaDataController::fillAs($request->user(), $meta, $params),
+            'get', 'model' => MetaDataController::fillAs($request->user(), $meta, $params),
             'form' => MetaDataController::storeAs($request->user(), $meta, $params),
             'stage_query' => StageQuery::run($meta, $params, $request->user()),
         };
@@ -56,7 +56,7 @@ class ScriptRunController extends Controller
         return response()->json(['type' => $type, 'result' => $result]);
     }
 
-    public const ROW_TYPES = ['datagrid', 'query'];
+    public const ROW_TYPES = ['datagrid', 'model', 'query'];
 
     public function rows(Request $request): JsonResponse
     {
