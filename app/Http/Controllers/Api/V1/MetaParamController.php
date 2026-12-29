@@ -10,6 +10,7 @@ use App\Support\Autonumber;
 use App\Support\Builders;
 use App\Support\Criteria;
 use App\Support\DateLimit;
+use App\Support\FieldRules;
 use App\Support\FilterLookups;
 use App\Support\Formula;
 use App\Support\GridReuse;
@@ -206,6 +207,7 @@ class MetaParamController extends Controller
         }
 
         $problem = Autonumber::problem($data['json_config']['autonumber'] ?? null);
+        $problem ??= FieldRules::problem($data['json_config']['rules'] ?? null);
         // A detail's criteria (when a save takes it) must at least read.
         if ($problem === null && isset($data['json_config']['criteria'])) {
             try {

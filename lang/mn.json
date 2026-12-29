@@ -772,5 +772,9 @@
     "Only the fields of a form with no table can keep a setting.": "Зөвхөн хүснэгтгүй формын талбар тохиргоо хадгална.",
     "A secret field cannot keep a setting: scripts can read settings.": "Нууц талбар тохиргоо хадгалж болохгүй: скрипт тохиргоог уншдаг.",
     "A form or model cannot run itself.": "Маягт, модель өөрийгөө ажиллуулж чадахгүй.",
-    "Only forms and models have process flows.": "Зөвхөн маягт, модель процессын урсгалтай."
+    "Only forms and models have process flows.": "Зөвхөн маягт, модель процессын урсгалтай.",
+    "The criteria must be a list of rules.": "Шалгуур нь дүрмийн жагсаалт байх ёстой.",
+    "Pick what each criteria does.": "Шалгуур бүр юу хийхийг сонгоно уу.",
+    "Each condition of a criteria needs a field and a comparison.": "Шалгуурын нөхцөл бүрд талбар, харьцуулалт хэрэгтэй.",
+    "Pick the field the choices are filtered by.": "Сонголтыг шүүх талбарыг сонгоно уу."
 }

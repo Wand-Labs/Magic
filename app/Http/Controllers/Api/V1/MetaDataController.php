@@ -17,6 +17,7 @@ use App\Support\Contents;
 use App\Support\Criteria;
 use App\Support\DbDialect;
 use App\Support\Documents;
+use App\Support\FieldRules;
 use App\Support\FilterLookups;
 use App\Support\Formula;
 use App\Support\GeneralLedger;
@@ -1250,12 +1251,12 @@ class MetaDataController extends Controller
      * json_config.amount = [column, column] multiplied per line and summed into total_field.
      * json_config.one = true makes it one-to-one: at most one record points back, and it is
      * sent and returned as one object (or null) instead of a list of lines.
-     * json_config.criteria (see applicable()) decides when a save takes it.
+     * json_config.criteria and rules that hide it (see applicable()) decide when a save takes it.
      * A line form can have details of its own (details), up to DETAIL_DEPTH levels;
      * $parents are the forms above, so a form can't be a line of itself.
      *
      * @param  list<int>  $parents
-     * @return array<int, array{field: string, one: bool, criteria: ?string, source: array, foreign_key: string, amount: ?array, total_field: ?string, details: array}>
+     * @return array<int, array{field: string, one: bool, criteria: ?string, rules: ?array, source: array, foreign_key: string, amount: ?array, total_field: ?string, details: array}>
      */
     private function details(Meta $meta, array $parents = []): array
     {
@@ -1286,6 +1287,7 @@ class MetaDataController extends Controller
                     'meta' => $child,
                     'one' => ($param->json_config['one'] ?? false) === true,
                     'criteria' => is_string($param->json_config['criteria'] ?? null) ? $param->json_config['criteria'] : null,
+                    'rules' => $param->json_config['rules'] ?? null,
                     'source' => $source,
                     'foreign_key' => $fk,
                     'where' => self::lineWhere($param, $source['table']),
@@ -1307,7 +1309,7 @@ class MetaDataController extends Controller
      */
     private function applicable(array $details, Request $request, ?object $before = null): array
     {
-        if (! array_filter(array_column($details, 'criteria'))) {
+        if (! array_filter(array_column($details, 'criteria')) && ! array_filter(array_column($details, 'rules'))) {
             return $details;
         }
         $user = $request->user();
@@ -1318,7 +1320,7 @@ class MetaDataController extends Controller
 
         return array_values(array_filter($details, function (array $detail) use ($vars) {
             try {
-                return Criteria::passes($detail['criteria'], $vars);
+                return Criteria::passes($detail['criteria'], $vars) && ! FieldRules::hidden($detail['rules'], $vars);
             } catch (InvalidArgumentException $e) {
                 abort(422, __('The criteria of ":field": :error', ['field' => $detail['field'], 'error' => $e->getMessage()]));
             }

@@ -51,6 +51,10 @@ class ParamRules
             // An editable autonumber may be left blank: it is numbered when the record is saved.
             $required = $param->is_required && ! ($id === null && Autonumber::config($param));
             $rule = [$id ? 'sometimes' : null, $required ? 'required' : 'nullable'];
+            // Its criteria may hide it, or ask for it, by other fields' values.
+            if (FieldRules::decide($criteria = $param->json_config['rules'] ?? null)) {
+                $rule = [$id ? 'sometimes' : null, 'nullable', new FieldRules($criteria, $required, $table, $key, $id)];
+            }
 
             switch ($param->data_type) {
                 case 'integer':
