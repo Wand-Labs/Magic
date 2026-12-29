@@ -26,7 +26,8 @@ use Throwable;
  *
  * A model meta makes its table the same way, and is its own grid and form: the first apply gives
  * it the buttons, not other metas. A model that names a workflow (ref_meta_id) also gets a
- * status_id column, and a workflow without a table takes the model's.
+ * status_id column, and a workflow without a table takes the model's. Its code names its table,
+ * and its subgrid params (the metas its workspace shows) are no columns.
  */
 class Structure
 {
@@ -50,7 +51,11 @@ class Structure
         if ($owned && $owned->table_name !== $table) {
             $problems[] = __('This structure made the table ":table". Set the table back to it: a made table is not renamed.', ['table' => $owned->table_name]);
         } elseif (! $owned) {
-            $problems = [...$problems, ...self::tableProblems($table)];
+            $found = self::tableProblems($table);
+            if ($found && $meta->isModel()) {
+                $found[] = __('A model\'s code names its table: change its code.');
+            }
+            $problems = [...$problems, ...$found];
         }
 
         $workflow = self::workflow($meta);
@@ -195,10 +200,16 @@ class Structure
         ];
     }
 
+    /** A model's table: the one it made, else its code. */
+    public static function modelTable(?int $metaId, string $code): string
+    {
+        return ($metaId ? MetaStructure::where('meta_id', $metaId)->value('table_name') : null) ?? strtolower(trim($code));
+    }
+
     /** @return list<MetaParam> the structure's own params (not nested ones), in order */
     private static function params(Meta $meta): array
     {
-        return $meta->params()->whereNull('parent_id')->orderBy('order_number')->orderBy('id')->get()->all();
+        return $meta->params()->whereNull('parent_id')->when($meta->isModel(), fn ($q) => $q->where('data_type', '<>', 'subgrid'))->orderBy('order_number')->orderBy('id')->get()->all();
     }
 
     /** The workflow a model's records move through: its ref_meta_id. */

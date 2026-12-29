@@ -28,7 +28,8 @@ class ModelMetaTest extends TestCase
         Sanctum::actingAs(User::factory()->admin()->create());
         $this->model = Meta::create([
             'code' => 'md_books', 'name' => 'Books', 'type_id' => MetaType::where('code', 'model')->value('id'),
-            'table_name' => 'md_books', 'is_active' => true,
+            // Its code is its table: neither of these is used.
+            'table_name' => 'other', 'query_string' => 'SELECT 1', 'is_active' => true,
         ]);
         foreach ([['title', 'Title', 'string', ['is_required' => true, 'is_criteria' => true]], ['isbn', 'ISBN', 'string', ['is_unique' => true]], ['pages', 'Pages', 'integer', []]] as $i => [$field, $label, $type, $extra]) {
             MetaParam::create($extra + ['main_meta_id' => $this->model->id, 'order_number' => $i + 1, 'field_path' => $field, 'param_name' => $field, 'label_name' => $label, 'data_type' => $type, 'is_show' => true]);
@@ -112,6 +113,37 @@ class ModelMetaTest extends TestCase
         $this->assertSame('orders', $workflow->fresh()->table_name);
     }
 
+    public function test_its_code_names_its_table_until_the_table_is_made(): void
+    {
+        $this->assertSame('md_books', $this->model->fresh()->table_name);
+        $this->assertNull($this->model->fresh()->query_string);
+        $new = $this->postJson('/api/metas', ['code' => 'Md_Authors', 'name' => 'Authors', 'type_id' => $this->model->type_id])->assertCreated()->json('id');
+        $this->assertSame('md_authors', Meta::find($new)->table_name);
+        $this->putJson("/api/metas/{$new}", ['code' => 'md_writers'])->assertOk();
+        $this->assertSame('md_writers', Meta::find($new)->table_name);
+
+        // A made table keeps its name, and its records.
+        $this->putJson("/api/metas/{$this->model->id}", ['code' => 'md_titles'])->assertOk();
+        $this->assertSame('md_books', $this->model->fresh()->table_name);
+    }
+
+    public function test_a_linked_meta_is_a_section_not_a_column_and_shows_only_the_records_of_one(): void
+    {
+        $id = $this->model->id;
+        $loans = Meta::create(['code' => 'md_loans', 'name' => 'Loans', 'type_id' => $this->model->type_id, 'is_active' => true]);
+        MetaParam::create(['main_meta_id' => $loans->id, 'order_number' => 1, 'field_path' => 'book_id', 'param_name' => 'book_id', 'data_type' => 'integer', 'is_select' => true, 'ref_meta_id' => $id, 'is_show' => true]);
+        $this->postJson("/api/metas/{$loans->id}/structure/apply")->assertOk();
+
+        $this->postJson("/api/metas/{$id}/params", ['field_path' => 'loans', 'param_name' => 'loans', 'label_name' => 'Loans', 'data_type' => 'subgrid', 'ref_meta_id' => $loans->id, 'is_show' => true, 'order_number' => 9])->assertCreated();
+        $this->getJson("/api/metas/{$id}/structure")->assertOk()->assertJsonPath('changes', [])->assertJsonPath('problems', []);
+
+        $dune = $this->postJson("/api/metas/{$id}/data", ['title' => 'Dune', 'isbn' => '1'])->assertCreated()->json('id');
+        $emma = $this->postJson("/api/metas/{$id}/data", ['title' => 'Emma', 'isbn' => '2'])->assertCreated()->json('id');
+        $this->postJson("/api/metas/{$loans->id}/data", ['book_id' => $dune])->assertCreated();
+        $this->postJson("/api/metas/{$loans->id}/data", ['book_id' => $emma])->assertCreated();
+        $this->getJson("/api/metas/{$loans->id}/data?scope[book_id]={$dune}")->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.book_id', $dune);
+    }
+
     public function test_without_a_permission_nothing_can_be_read_added_or_imported(): void
     {
         $id = $this->model->id;
@@ -128,6 +160,8 @@ class ModelMetaTest extends TestCase
     {
         $copy = MetaCopy::copy($this->model, 'md_books_2', 'Books 2', null);
 
+        $this->assertSame('md_books_2', $copy->table_name);
+        $this->postJson("/api/metas/{$copy->id}/structure/apply")->assertOk();
         $this->assertSame([$copy->id], MetaAction::where('grid_meta_id', $copy->id)->distinct()->pluck('form_meta_id')->all());
     }
 
