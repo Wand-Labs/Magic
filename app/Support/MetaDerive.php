@@ -126,7 +126,7 @@ class MetaDerive
     {
         $order = 0;
         foreach (self::columns($source) as $p) {
-            $keep = $p->only(['field_path', 'param_name', 'column_path', 'label_name', 'data_type', 'data_mask', 'render_type', 'ref_meta_id', 'display_field', 'value_field', 'is_primary', 'is_label', 'is_required', 'is_unique', 'is_select', 'default_value', 'min_value', 'max_value', 'json_config']);
+            $keep = $p->only(['field_path', 'param_name', 'column_path', 'label_name', 'description', 'data_type', 'data_mask', 'render_type', 'ref_meta_id', 'display_field', 'value_field', 'is_primary', 'is_label', 'is_required', 'is_unique', 'is_select', 'default_value', 'min_value', 'max_value', 'json_config']);
             $show = match ($type) {
                 'form', 'datagrid', 'excel_import' => ! $p->is_primary,
                 default => (bool) $p->is_show,

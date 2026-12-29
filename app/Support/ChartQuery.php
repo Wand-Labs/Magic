@@ -289,7 +289,7 @@ class ChartQuery
     {
         $sql = self::sql($chart);
         if ($sql === '') {
-            return DB::table(self::table($chart));
+            return ModelColumns::forCompany(DB::table($table = self::table($chart)), $table);
         }
         [$sql, $bindings] = NamedSql::bind($sql, NamedSql::builtins($user));
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Meta;
 use App\Support\Access;
+use App\Support\ModelColumns;
 use App\Support\RecordLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,7 +42,7 @@ class MatrixController extends Controller
         $cells = [];
         if ($rows && $columns) {
             $c = $config['cell'];
-            DB::table($meta->table_name)->whereIn($c['row'], array_column($rows, 'id'))->whereIn($c['column'], array_column($columns, 'id'))
+            ModelColumns::forCompany(DB::table($meta->table_name), $meta->table_name)->whereIn($c['row'], array_column($rows, 'id'))->whereIn($c['column'], array_column($columns, 'id'))
                 ->get([$c['row'], $c['column'], $c['value']])
                 ->each(function (object $cell) use (&$cells, $c) {
                     $cells[$cell->{$c['row']}.':'.$cell->{$c['column']}] = $cell->{$c['value']};
@@ -96,14 +97,14 @@ class MatrixController extends Controller
                 abort_unless(in_array((int) $cell['row'], $rowIds, true) && in_array((int) $cell['column'], $columnIds, true), 422, 'Value '.($i + 1).' is for a row or column that is not in this matrix.');
                 $value = $cell['value'] === '' ? null : $cell['value'];
                 $pair = [$c['row'] => (int) $cell['row'], $c['column'] => (int) $cell['column']];
-                $before = DB::table($table)->where($pair)->first();
+                $before = ModelColumns::forCompany(DB::table($table), $table)->where($pair)->first();
                 if ($before) {
-                    DB::table($table)->where($pair)->update([$c['value'] => $value] + array_diff_key($now, ['created_at' => 1]));
+                    DB::table($table)->where($pair)->when(isset($before->id), fn ($q) => $q->where('id', $before->id))->update([$c['value'] => $value] + ModelColumns::stamp($table, false, $request->user()) + array_diff_key($now, ['created_at' => 1]));
                     if ($logged) {
                         $log[] = [(int) $before->id, 'updated', (array) $before, [$c['value'] => $value] + (array) $before];
                     }
                 } elseif ($value !== null) {
-                    $row = $pair + [$c['value'] => $value] + $scope + $now;
+                    $row = $pair + [$c['value'] => $value] + ModelColumns::stamp($table, true, $request->user()) + $scope + $now;
                     if ($logged) {
                         $id = (int) DB::table($table)->insertGetId($row);
                         $log[] = [$id, 'created', null, ['id' => $id] + $row];

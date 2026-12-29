@@ -7,6 +7,7 @@ use App\Models\Meta;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Support\Access;
+use App\Support\ModelColumns;
 use App\Support\Notifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -81,7 +82,8 @@ class NotificationRuleController extends Controller
         if (! $table) {
             return [null, null];
         }
-        $record = $recordId ? DB::table($table)->where('id', $recordId)->first() : DB::table($table)->orderByDesc('id')->first();
+        $records = ModelColumns::forCompany(DB::table($table), $table);
+        $record = $recordId ? $records->where('id', $recordId)->first() : $records->orderByDesc('id')->first();
         abort_if($recordId && ! $record, 404, 'That record was not found.');
 
         return [$record, $record ? (int) $record->id : null];

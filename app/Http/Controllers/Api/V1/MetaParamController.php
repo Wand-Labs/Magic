@@ -13,6 +13,7 @@ use App\Support\DateLimit;
 use App\Support\FilterLookups;
 use App\Support\Formula;
 use App\Support\GridReuse;
+use App\Support\ModelColumns;
 use App\Support\QuickColumns;
 use App\Support\Translations;
 use Closure;
@@ -41,6 +42,10 @@ class MetaParamController extends Controller
                 ->with('links')
                 ->orderBy('order_number')
                 ->get();
+        // What a model's server fills in (ModelColumns): grids can show it, forms have nothing to ask.
+        if ($meta->isModel() && ($managed = ModelColumns::of((string) $meta->table_name))) {
+            $rows->whereIn('field_path', ['created_at', 'updated_at', ...$managed])->each(fn (MetaParam $p) => $p->setAttribute('is_managed', true));
+        }
         if (! $request->boolean('layout')) {
             $layouts = $rows->where('data_type', MetaParam::LAYOUT)->pluck('id')->all();
             if ($layouts) {
@@ -141,6 +146,7 @@ class MetaParamController extends Controller
             'param_name' => ['sometimes', 'string', 'max:255'],
             'column_path' => ['nullable', 'string', 'max:255'],
             'label_name' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:1000'],
             'data_type' => ['sometimes', 'string', 'max:50'],
             'data_mask' => ['nullable', 'string', 'max:255'],
             'render_type' => ['nullable', 'string', 'max:50'],

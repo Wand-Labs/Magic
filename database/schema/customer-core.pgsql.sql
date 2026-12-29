@@ -365,7 +365,8 @@ CREATE TABLE "meta_params" (
     "is_label" boolean NOT NULL DEFAULT false,
     "is_parent" boolean NOT NULL DEFAULT false,
     "group_type" character varying(20),
-    "position" character varying(20)
+    "position" character varying(20),
+    "description" text
 )
 -- @@
 CREATE TABLE "meta_permissions" (
@@ -1395,3 +1396,5 @@ INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_28_000000_move_
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_000000_create_bank_integration_tables', 1)
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_094703_add_model_meta_type', 1)
+-- @@
+INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_103113_add_description_to_meta_params', 1)

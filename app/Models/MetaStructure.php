@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ModelColumns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -11,6 +12,12 @@ class MetaStructure extends Model
     protected $fillable = ['meta_id', 'table_name', 'columns', 'applied_at', 'applied_by'];
 
     protected $casts = ['columns' => 'array', 'applied_at' => 'datetime'];
+
+    protected static function booted(): void
+    {
+        static::saved(fn () => ModelColumns::forget());
+        static::deleted(fn () => ModelColumns::forget());
+    }
 
     public function meta(): BelongsTo
     {

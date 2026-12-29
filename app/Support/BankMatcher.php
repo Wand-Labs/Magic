@@ -75,7 +75,7 @@ class BankMatcher
     {
         $target ??= self::target($rule);
 
-        return DB::table($target['table'])->where(fn ($q) => $q->whereNull($rule->set_field)->orWhere($rule->set_field, '!=', $rule->set_value));
+        return ModelColumns::forCompany(DB::table($target['table']), $target['table'])->where(fn ($q) => $q->whereNull($rule->set_field)->orWhere($rule->set_field, '!=', $rule->set_value));
     }
 
     /**

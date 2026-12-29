@@ -452,9 +452,9 @@ class Sites
                 'name' => $form->name,
                 'is_public' => (bool) $form->is_public,
                 'pages' => array_values(array_unique($found[$form->id])),
-                'sent_30_days' => $counted ? DB::table($table)->where('created_at', '>=', now()->subDays(30))->count() : null,
-                'sent_total' => $table && Schema::hasTable($table) ? DB::table($table)->count() : null,
-                'last_sent_at' => $counted ? DB::table($table)->max('created_at') : null,
+                'sent_30_days' => $counted ? ModelColumns::forCompany(DB::table($table), $table)->where('created_at', '>=', now()->subDays(30))->count() : null,
+                'sent_total' => $table && Schema::hasTable($table) ? ModelColumns::forCompany(DB::table($table), $table)->count() : null,
+                'last_sent_at' => $counted ? ModelColumns::forCompany(DB::table($table), $table)->max('created_at') : null,
                 'notifications' => (int) ($watching[$form->id] ?? 0),
             ];
         })->values()->all();

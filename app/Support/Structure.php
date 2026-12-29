@@ -25,9 +25,9 @@ use Throwable;
  * param was removed is never dropped. A structure only touches a table it made itself.
  *
  * A model meta makes its table the same way, and is its own grid and form: the first apply gives
- * it the buttons, not other metas. A model that names a workflow (ref_meta_id) also gets a
- * status_id column, and a workflow without a table takes the model's. Its code names its table,
- * and its subgrid params (the metas its workspace shows) are no columns.
+ * it the buttons, not other metas. A workflow it names (ref_meta_id) that has no table yet takes
+ * the model's. Its code names its table, and its subgrid params (the metas its workspace shows)
+ * are no columns. Its table also has ModelColumns: a param of one of those names only shows it.
  */
 class Structure
 {
@@ -64,9 +64,18 @@ class Structure
             $problems[] = __('The workflow ":workflow" runs the records of ":table". Choose or make another workflow for this one.', ['workflow' => $workflow->name, 'table' => $workflow->table_name]);
         }
 
+        $own = self::ownSpecs($meta, $owned);
         $specs = [];
         foreach (self::params($meta) as $param) {
             $spec = self::spec($param);
+            if (isset($own[$spec['name']]) || ($own && in_array($spec['name'], ['created_at', 'updated_at'], true))) {
+                $type = $own[$spec['name']]['type'] ?? 'datetime';
+                if ($spec['type'] !== $type) {
+                    $problems[] = __('":column" is made by the model: its param is of type :type.', ['column' => $spec['name'], 'type' => $type]);
+                }
+
+                continue;
+            }
             $problem = $workflow && $spec['name'] === 'status_id'
                 ? __('":column" is made for the workflow; remove that param.', ['column' => 'status_id'])
                 : self::paramProblem($spec, $param);
@@ -81,7 +90,7 @@ class Structure
         if (! $specs) {
             $problems[] = __('Add params first: each one becomes a column.');
         }
-        $specs += self::statusSpec($workflow);
+        $specs += $own;
 
         $changes = [];
         $applied = $owned?->columns ?? [];
@@ -122,7 +131,9 @@ class Structure
         $plan = self::plan($meta);
         abort_if($plan['problems'], 422, $plan['problems'][0] ?? '');
         $table = $plan['table'];
-        $specs = collect(self::params($meta))->map(fn (MetaParam $p) => self::spec($p))->keyBy('name')->all() + self::statusSpec($workflow = self::workflow($meta));
+        $workflow = self::workflow($meta);
+        $own = self::ownSpecs($meta, MetaStructure::where('meta_id', $meta->id)->first());
+        $specs = collect(self::params($meta))->map(fn (MetaParam $p) => self::spec($p))->keyBy('name')->except(['created_at', 'updated_at', ...array_keys($own)])->all() + $own;
         $done = array_values(array_filter($plan['changes'], fn (array $c) => $c['kind'] !== 'keep'));
 
         if ($plan['creating']) {
@@ -132,8 +143,11 @@ class Structure
                     foreach ($specs as $spec) {
                         self::column($t, $spec);
                         if ($spec['unique']) {
-                            $t->unique($spec['name'], self::uniqueIndex($table, $spec['name']));
+                            $t->unique(self::uniqueColumns($specs, $spec['name']), self::uniqueIndex($table, $spec['name']));
                         }
+                    }
+                    if (isset($specs['company_id']['own'])) {
+                        $t->index('company_id');
                     }
                     $t->timestamps();
                 });
@@ -157,16 +171,23 @@ class Structure
             $spec = $specs[$change['column']];
             $before = $applied[$spec['name']] ?? null;
             try {
-                Schema::table($table, function (Blueprint $t) use ($spec, $change) {
+                Schema::table($table, function (Blueprint $t) use ($spec, $change, $applied, $table) {
                     $column = self::column($t, $spec);
                     if ($change['kind'] === 'change') {
                         $column->change();
+                    } elseif ($spec['name'] === 'company_id' && isset($spec['own'])) {
+                        // From now on a unique value is one within its company.
+                        $t->index('company_id');
+                        foreach (array_filter($applied, fn (array $c) => $c['unique'] ?? false) as $name => $c) {
+                            $t->dropUnique(self::uniqueIndex($table, $name));
+                            $t->unique(['company_id', $name], self::uniqueIndex($table, $name));
+                        }
                     }
                 });
                 $wasUnique = $change['kind'] === 'change' && ($before['unique'] ?? false);
                 if ($spec['unique'] !== $wasUnique) {
                     Schema::table($table, fn (Blueprint $t) => $spec['unique']
-                        ? $t->unique($spec['name'], self::uniqueIndex($table, $spec['name']))
+                        ? $t->unique(self::uniqueColumns($applied, $spec['name']), self::uniqueIndex($table, $spec['name']))
                         : $t->dropUnique(self::uniqueIndex($table, $spec['name'])));
                 }
             } catch (Throwable $e) {
@@ -175,6 +196,8 @@ class Structure
             }
             $applied[$spec['name']] = $spec;
         }
+        // A status_id made for a workflow before models had their own columns is one of them now.
+        $applied = array_replace($applied, $own);
         $owned->update(['columns' => $applied, 'applied_at' => now(), 'applied_by' => $user?->id]);
         self::claimWorkflow($workflow, $table);
 
@@ -220,10 +243,30 @@ class Structure
             : null;
     }
 
-    /** @return array<string, array{name: string, label: string, type: string, length: int|null, required: bool, unique: bool}> */
-    private static function statusSpec(?Meta $workflow): array
+    /**
+     * A model's own columns (ModelColumns), but for those its table already has from a param of the
+     * same name: they stay plain columns, with what people put in them.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function ownSpecs(Meta $meta, ?MetaStructure $owned): array
     {
-        return $workflow ? ['status_id' => ['name' => 'status_id', 'label' => 'Status', 'type' => 'integer', 'length' => null, 'required' => false, 'unique' => false]] : [];
+        if (! $meta->isModel()) {
+            return [];
+        }
+        $params = collect(self::params($meta))->map(fn (MetaParam $p) => self::spec($p)['name'])->all();
+
+        return array_filter(ModelColumns::specs(), function (array $spec) use ($owned, $params) {
+            $applied = $owned?->columns[$spec['name']] ?? null;
+
+            return ! $applied || ($applied['own'] ?? false) || ($spec['name'] === 'status_id' && $applied['type'] === 'integer' && ! in_array('status_id', $params, true));
+        });
+    }
+
+    /** @return string|list<string> what a unique index is over: with the company where each has its own records */
+    private static function uniqueColumns(array $specs, string $name): string|array
+    {
+        return isset($specs['company_id']['own']) ? ['company_id', $name] : $name;
     }
 
     private static function claimWorkflow(?Meta $workflow, string $table): void
@@ -279,7 +322,7 @@ class Structure
             $problems[] = __(':count rows have no ":column". Fill them in before making it required.', ['count' => $empty, 'column' => $name]);
         }
         if ($spec['unique'] && ! ($before['unique'] ?? false)) {
-            $twice = DB::table($table)->whereNotNull($name)->groupBy($name)->havingRaw('COUNT(*) > 1')->select($name)->get()->count();
+            $twice = DB::table($table)->whereNotNull($name)->groupBy(ModelColumns::byCompany($table) ? ['company_id', $name] : $name)->havingRaw('COUNT(*) > 1')->select($name)->get()->count();
             if ($twice) {
                 $problems[] = __(':count values of ":column" are used more than once. Make them unique first.', ['count' => $twice, 'column' => $name]);
             }

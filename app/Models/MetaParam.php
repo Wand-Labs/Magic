@@ -57,6 +57,7 @@ class MetaParam extends Model
         'param_name',
         'column_path',
         'label_name',
+        'description',
         'data_type',
         'data_mask',
         'render_type',

@@ -96,7 +96,7 @@ class ExcelImport
     private function columns(): Collection
     {
         return $this->params->filter(fn (MetaParam $p) => ($this->mode !== 'insert' && in_array($p->field_path, $this->keys, true))
-            || (! $p->is_primary && ! in_array($p->field_path, ParamRules::MANAGED_COLUMNS, true)))->values();
+            || (! $p->is_primary && ! in_array($p->field_path, ParamRules::managed($this->table), true)))->values();
     }
 
     /** An empty workbook to fill in: the headings, and a sheet saying what each column takes. */
@@ -256,13 +256,13 @@ class ExcelImport
             if ($table && Schema::hasColumn($table, $label) && Schema::hasColumn($table, $key)) {
                 foreach ($values->chunk(1000) as $chunk) {
                     $lower = $chunk->map(fn ($v) => mb_strtolower($v))->all();
-                    foreach (DB::table($table)->whereIn(DB::raw('LOWER('.DB::getQueryGrammar()->wrap($label).'::text)'), $lower)->get([$key, $label]) as $r) {
+                    foreach (ModelColumns::forCompany(DB::table($table), $table)->whereIn(DB::raw('LOWER('.DB::getQueryGrammar()->wrap($label).'::text)'), $lower)->get([$key, $label]) as $r) {
                         $map[mb_strtolower((string) $r->{$label})] ??= $r->{$key};
                     }
                 }
                 // A value the lookup stores itself (an id, or a code) is taken as it is.
                 $unmatched = $values->reject(fn ($v) => isset($map[mb_strtolower($v)]));
-                foreach (DB::table($table)->whereIn(DB::raw(DB::getQueryGrammar()->wrap($key).'::text'), $unmatched->all())->pluck($key) as $stored) {
+                foreach (ModelColumns::forCompany(DB::table($table), $table)->whereIn(DB::raw(DB::getQueryGrammar()->wrap($key).'::text'), $unmatched->all())->pluck($key) as $stored) {
                     $map[(string) $stored] = $stored;
                 }
             }
@@ -313,7 +313,7 @@ class ExcelImport
 
                 return null;
             }
-            $id = $blankKey ? null : DB::table($this->table)->where($keyValues)->value($this->primary);
+            $id = $blankKey ? null : ModelColumns::forCompany(DB::table($this->table), $this->table)->where($keyValues)->value($this->primary);
             if ($id === null && $this->mode === 'update') {
                 $this->error($n, null, 'No record matches '.$this->keyHeadings().' '.implode(' / ', $keyValues).'.');
 
@@ -457,9 +457,11 @@ class ExcelImport
         $now = now();
         $hasCreated = Schema::hasColumn($this->table, 'created_at');
         $hasUpdated = Schema::hasColumn($this->table, 'updated_at');
+        $made = ModelColumns::stamp($this->table, true, $this->user);
+        $changed = ModelColumns::stamp($this->table, false, $this->user);
 
         try {
-            RecordLog::as('import', fn () => DB::transaction(function () use ($records, $now, $hasCreated, $hasUpdated) {
+            RecordLog::as('import', fn () => DB::transaction(function () use ($records, $now, $hasCreated, $hasUpdated, $made, $changed) {
                 // With the log on, rows are read before they change, and new ones get their id.
                 $logged = RecordLog::enabled($this->meta);
                 $before = $logged
@@ -467,10 +469,10 @@ class ExcelImport
                     : collect();
                 $log = [];
                 foreach ($records as $r) {
-                    $values = $r['values'] + ($hasUpdated ? ['updated_at' => $now] : []);
+                    $values = $r['values'] + ($hasUpdated ? ['updated_at' => $now] : []) + $changed;
                     if ($r['id'] === null) {
                         $values = Autonumber::fill($this->table, $this->params, $values);
-                        $row = $values + ($hasCreated ? ['created_at' => $now] : []);
+                        $row = $values + ($hasCreated ? ['created_at' => $now] : []) + $made;
                         if ($logged) {
                             $id = (int) DB::table($this->table)->insertGetId($row);
                             $log[] = [$id, 'created', null, [$this->primary => $id] + $row];

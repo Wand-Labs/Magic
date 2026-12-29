@@ -23,6 +23,7 @@ use App\Support\GridReuse;
 use App\Support\Integrations\Integrations;
 use App\Support\IntegrationTables;
 use App\Support\MetaSettings;
+use App\Support\ModelColumns;
 use App\Support\NamedSql;
 use App\Support\Notifier;
 use App\Support\ParamRules;
@@ -866,7 +867,7 @@ class MetaDataController extends Controller
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), null, $this->copyOf);
         $journal = GeneralLedger::validated($meta, $request->all());
-        $data += $this->timestamps($source['table'], true);
+        $data += $this->timestamps($source['table'], true, $request->user());
 
         // The forms of its process flow save in the same transaction: one refusing undoes all.
         [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $journal, $meta, $request, $typedId) {
@@ -998,7 +999,7 @@ class MetaDataController extends Controller
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines, $before, $id);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), $id, $this->copyOf);
         $journal = GeneralLedger::validated($meta, $request->all());
-        $data += $this->timestamps($source['table'], false);
+        $data += $this->timestamps($source['table'], false, $request->user());
 
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $all, $id) : null;
         RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $journal, $id, $meta, $logged, $request, $before) {
@@ -1141,7 +1142,8 @@ class MetaDataController extends Controller
 
     /**
      * Leaves out records sitting in a workflow status the user may not see. Applies when the
-     * table (or, for a query, its columns) has a status_id; records without a status stay.
+     * table (or, for a query, its columns) has a status_id; records without a status stay. A
+     * model's table gives only the current company's records.
      */
     private function withoutHidden($query, array $source, Request $request): mixed
     {
@@ -1151,7 +1153,7 @@ class MetaDataController extends Controller
             $query->where(fn ($q) => $q->whereNull('status_id')->orWhereNotIn('status_id', $hidden));
         }
 
-        return $query;
+        return $source['table'] ? ModelColumns::forCompany($query, $source['table']) : $query;
     }
 
     /** A record with all its lines, as plain arrays, for the change log. */
@@ -1379,11 +1381,11 @@ class MetaDataController extends Controller
                 $line[$fk] = $id;
 
                 if ($lineId && in_array($lineId, $existing, true)) {
-                    DB::table($s['table'])->where($s['key'], $lineId)->update($line + $this->timestamps($s['table'], false));
+                    DB::table($s['table'])->where($s['key'], $lineId)->update($line + $this->timestamps($s['table'], false, $user));
                     $kept[] = $lineId;
                     $this->saveLines($s, $detail['details'], $subLines, $lineId, $user);
                 } else {
-                    $lineId = (int) DB::table($s['table'])->insertGetId($line + $this->timestamps($s['table'], true));
+                    $lineId = (int) DB::table($s['table'])->insertGetId($line + $this->timestamps($s['table'], true, $user));
                     $this->saveLines($s, $detail['details'], $subLines, $lineId, $user);
                     // A new line runs its line form's process flow, as saving that form would, in the same transaction.
                     ProcessFlow::run($detail['meta'], DB::table($s['table'])->where($s['key'], $lineId)->first(), $user);
@@ -1630,10 +1632,11 @@ class MetaDataController extends Controller
         }
     }
 
-    private function timestamps(string $table, bool $creating): array
+    /** When a record is saved, and, on a model's table, by whom and for which company. */
+    private function timestamps(string $table, bool $creating, ?User $user): array
     {
         $now = now();
-        $values = [];
+        $values = ModelColumns::stamp($table, $creating, $user);
         if (Schema::hasColumn($table, 'updated_at')) {
             $values['updated_at'] = $now;
         }

@@ -12,6 +12,7 @@ use App\Models\WfmStatusPermission;
 use App\Models\WfmTransition;
 use App\Support\Access;
 use App\Support\Criteria;
+use App\Support\ModelColumns;
 use App\Support\Notifier;
 use App\Support\Realtime;
 use App\Support\RoleLog;
@@ -181,7 +182,7 @@ class WorkflowController extends Controller
         ]);
 
         $transition = DB::transaction(function () use ($request, $meta, $table, $id, $data) {
-            $row = DB::table($table)->where('id', $id)->lockForUpdate()->first();
+            $row = ModelColumns::forCompany(DB::table($table), $table)->where('id', $id)->lockForUpdate()->first();
             abort_if(! $row || in_array((int) $row->status_id, Access::hiddenStatuses($request->user()), true), 404, 'Record not found.');
 
             $transition = WfmTransition::where('workflow_meta_id', $meta->id)->find($data['transition_id']);
@@ -193,7 +194,7 @@ class WorkflowController extends Controller
 
             $now = now();
             $last = WfmStatusLog::where('workflow_meta_id', $meta->id)->where('record_id', $id)->latest('id')->first();
-            $update = ['status_id' => $transition->next_status_id];
+            $update = ['status_id' => $transition->next_status_id] + ModelColumns::stamp($table, false, $request->user());
             if (Schema::hasColumn($table, 'updated_at')) {
                 $update['updated_at'] = $now;
             }
@@ -274,7 +275,7 @@ class WorkflowController extends Controller
 
     private function row(string $table, int $id): object
     {
-        $row = DB::table($table)->where('id', $id)->first();
+        $row = ModelColumns::forCompany(DB::table($table), $table)->where('id', $id)->first();
         abort_if(! $row, 404, 'Record not found.');
 
         return $row;

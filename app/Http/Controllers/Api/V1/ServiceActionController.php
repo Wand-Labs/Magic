@@ -7,6 +7,7 @@ use App\Models\Meta;
 use App\Models\MetaAction;
 use App\Support\Access;
 use App\Support\IntegrationTables;
+use App\Support\ModelColumns;
 use App\Support\ServiceActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -54,7 +55,7 @@ class ServiceActionController extends Controller
         if (ServiceActions::OPERATIONS[$service]['needs_row']) {
             abort_if($id === null, 422, __('Pick a record first.'));
             app(MetaDataController::class)->requireOwnRecord($request, $meta, $id);
-            abort_unless(DB::table($table)->where('id', $id)->exists(), 404, __('Record not found.'));
+            abort_unless(ModelColumns::forCompany(DB::table($table), $table)->where('id', $id)->exists(), 404, __('Record not found.'));
         }
 
         try {

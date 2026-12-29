@@ -16,7 +16,13 @@ use Illuminate\Validation\Rule;
 class ParamRules
 {
     /** Columns the database fills in itself; forms and imports never write them. */
-    public const MANAGED_COLUMNS = ['id', 'created_at', 'updated_at'];
+    private const MANAGED_COLUMNS = ['id', 'created_at', 'updated_at'];
+
+    /** @return list<string> the columns of this table nobody writes: the database's, and a model's own */
+    public static function managed(string $table): array
+    {
+        return [...self::MANAGED_COLUMNS, ...ModelColumns::of($table)];
+    }
 
     /** A map param's value: "latitude,longitude", latitude -90…90 and longitude -180…180. */
     public const COORDINATES = '/^-?(90(\.0+)?|[1-8]?\d(\.\d+)?)\s*,\s*-?(180(\.0+)?|(1[0-7]\d|[1-9]?\d)(\.\d+)?)$/';
@@ -34,10 +40,11 @@ class ParamRules
     public static function for(Collection $params, string $table, string $key, ?int $id = null, string $prefix = '', array $skip = [], bool $unique = true): array
     {
         $rules = [];
+        $managed = self::managed($table);
 
         foreach ($params as $param) {
             $column = $param->field_path;
-            if ($param->is_primary || in_array($column, self::MANAGED_COLUMNS, true) || in_array($column, $skip, true) || Autonumber::isLocked($param) || Formula::of($param) !== null) {
+            if ($param->is_primary || in_array($column, $managed, true) || in_array($column, $skip, true) || Autonumber::isLocked($param) || Formula::of($param) !== null) {
                 continue;
             }
 
@@ -93,14 +100,14 @@ class ParamRules
             }
 
             if ($unique && $param->is_unique && $prefix === '') {
-                $rule[] = Rule::unique($table, $column)->ignore($id, $key);
+                $rule[] = Rule::unique($table, $column)->ignore($id, $key)->where(fn ($q) => ModelColumns::forCompany($q, $table));
             }
 
             // A lookup must point at a record that exists in the lookup meta's table.
             if ($param->is_select && $param->ref_meta_id) {
                 $refTable = self::lookupTable($param);
                 if ($refTable) {
-                    $rule[] = Rule::exists($refTable, $param->valueField());
+                    $rule[] = Rule::exists($refTable, $param->valueField())->where(fn ($q) => ModelColumns::forCompany($q, $refTable));
                 }
             }
 
