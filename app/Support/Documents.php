@@ -208,7 +208,7 @@ class Documents
     public static function starter(Meta $meta): array
     {
         $config = $meta->json_config ?? [];
-        $params = MetaParam::where('main_meta_id', $meta->id)->where('is_show', true)->orderBy('order_number')->get();
+        $params = MetaParam::inFormOrder(MetaParam::where('main_meta_id', $meta->id)->where('is_show', true)->orderBy('order_number')->get());
         $number = $config['number_field'] ?? null;
         $width = 180;
         $el = fn (string $type, float $x, float $y, float $w, float $h, array $more = []) => ['id' => Str::random(8), 'type' => $type, 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h] + $more;

@@ -68,7 +68,7 @@ class ExcelImport
         $this->table = $table;
 
         $existing = Schema::getColumnListing($table);
-        $all = MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get()
+        $all = MetaParam::inFormOrder(MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get())
             ->filter(fn (MetaParam $p) => in_array($p->field_path, $existing, true) && ! in_array($p->data_type, self::SKIPPED_TYPES, true))
             ->values();
         $this->primary = $all->firstWhere('is_primary', true)?->field_path ?? 'id';

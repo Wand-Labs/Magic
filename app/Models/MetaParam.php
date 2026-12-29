@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 
 /**
  * One row of a meta's structure. Its meaning depends on the owner's type:
@@ -18,6 +19,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  *  - owner form  -> field     (ref_meta_id = lookup/related meta)
  *  - owner tabs  -> tab       (ref_meta_id = the meta the tab shows)
  * parent_id nests rows inside each other at any level.
+ * A form or model also has rows that only lay its fields out (data_type LAYOUT; render_type says how:
+ * LAYOUTS): fields, and other such rows, go inside them. They hold no value, so the "fields" scope
+ * leaves them out; withLayout() has them.
  *
  * A lookup (is_select with ref_meta_id) stores its record's value_field (id by default) and
  * shows its display_field (by default the looked-up meta's is_label field, else name).
@@ -37,6 +41,12 @@ class MetaParam extends Model
 
     /** How a field takes its value when a consolidate button merges records (Consolidate). */
     public const GROUP_TYPES = ['group', 'sum', 'avg', 'min', 'max', 'count', 'concat', 'first', 'last'];
+
+    /** A form's section, tabs, sidebar or columns: holds fields and others like it, and no value. */
+    public const LAYOUT = 'layout';
+
+    /** What a LAYOUT row draws (render_type). */
+    public const LAYOUTS = ['section', 'tabs', 'sidebar', 'columns'];
 
     protected $table = 'meta_params';
 
@@ -91,7 +101,13 @@ class MetaParam extends Model
 
     protected static function booted(): void
     {
-        static::addGlobalScope('fields', fn (Builder $q) => $q->whereNotIn($q->getModel()->qualifyColumn('data_type'), MetaSettings::PARAM_TYPES));
+        static::addGlobalScope('fields', fn (Builder $q) => $q->whereNotIn($q->getModel()->qualifyColumn('data_type'), [...MetaSettings::PARAM_TYPES, self::LAYOUT]));
+        // What a section, tabs… held stays on the form: it moves up to where that was.
+        static::deleting(function (MetaParam $param) {
+            if ($param->data_type === self::LAYOUT) {
+                static::withLayout()->where('parent_id', $param->id)->update(['parent_id' => $param->parent_id]);
+            }
+        });
         static::saved(function (MetaParam $param) {
             // A position is one field's: giving it to this one takes it from the others.
             if ($param->position !== null && $param->wasChanged('position') || $param->wasRecentlyCreated && $param->position !== null) {
@@ -104,6 +120,65 @@ class MetaParam extends Model
                 $param->unsetRelation('drilldownSetting');
             }
         });
+    }
+
+    /** The fields and what lays them out (LAYOUT), without the setting rows. */
+    public static function withLayout(): Builder
+    {
+        return static::withoutGlobalScope('fields')->whereNotIn('data_type', MetaSettings::PARAM_TYPES);
+    }
+
+    /** Fields of the meta itself: at the top, or only laid out inside a section, tabs… (not nested in another field). */
+    public function scopeTopLevel(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q->whereNull('parent_id')
+            ->orWhereIn('parent_id', static::withoutGlobalScopes()->where('data_type', self::LAYOUT)->select('id')));
+    }
+
+    /**
+     * One meta's fields in the order its form shows them: those inside a section, tabs… come where
+     * that is, as order_number only counts among siblings.
+     *
+     * @param  Collection<int, MetaParam>  $fields  sorted by order_number
+     * @return Collection<int, MetaParam>
+     */
+    public static function inFormOrder(Collection $fields): Collection
+    {
+        if ($fields->whereNotNull('parent_id')->isEmpty()) {
+            return $fields;
+        }
+        $layouts = static::withLayout()->where('main_meta_id', $fields->first()->main_meta_id)->where('data_type', self::LAYOUT)->get()->keyBy('id');
+        if ($layouts->isEmpty()) {
+            return $fields;
+        }
+        $path = function (MetaParam $p) use ($layouts): array {
+            $at = [[$p->order_number, $p->id]];
+            for ($up = $layouts->get($p->parent_id); $up && count($at) < 50; $up = $layouts->get($up->parent_id)) {
+                array_unshift($at, [$up->order_number, $up->id]);
+            }
+
+            return $at;
+        };
+        $paths = $fields->mapWithKeys(fn (MetaParam $p) => [$p->id => $path($p)])->all();
+
+        return $fields->sort(function (MetaParam $a, MetaParam $b) use ($paths) {
+            foreach ($paths[$a->id] as $i => $at) {
+                if (! isset($paths[$b->id][$i])) {
+                    break;
+                }
+                if ($at !== $paths[$b->id][$i]) {
+                    return $at <=> $paths[$b->id][$i];
+                }
+            }
+
+            return count($paths[$a->id]) <=> count($paths[$b->id]);
+        })->values();
+    }
+
+    /** The builder edits layout rows by their id too. */
+    public function resolveRouteBindingQuery($query, $value, $field = null)
+    {
+        return static::withLayout()->where($field ?? $this->getRouteKeyName(), $value);
     }
 
     /** A column's drilldown: the drilldown param under it (see MetaSettings). */

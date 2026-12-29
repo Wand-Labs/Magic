@@ -38,6 +38,8 @@ class StructureController extends Controller
 
     private const MAX_DEPTH = 4;
 
+    private const MAX_FORM_DEPTH = 10;
+
     /** The param columns an item may set; the rest of a kept param stays as it was. */
     private const FIELDS = [
         'field_path', 'param_name', 'column_path', 'label_name', 'data_type', 'data_mask', 'render_type', 'icon_cls',
@@ -204,12 +206,14 @@ class StructureController extends Controller
      */
     private function saveParams(Meta $meta, array $items, array $keys): void
     {
-        $existing = MetaParam::where('main_meta_id', $meta->id)->get()->keyBy('id');
+        $existing = MetaParam::withLayout()->where('main_meta_id', $meta->id)->get()->keyBy('id');
         $kept = [];
         $order = 0;
+        // A form's sections, tabs… go inside each other.
+        $deepest = $meta->type?->code === 'form' ? self::MAX_FORM_DEPTH : self::MAX_DEPTH;
 
-        $walk = function (array $items, ?int $parentId, int $depth) use (&$walk, &$kept, &$order, $meta, $existing, $keys) {
-            abort_if($depth > self::MAX_DEPTH, 422, __('Items can only be nested :depth deep.', ['depth' => self::MAX_DEPTH]));
+        $walk = function (array $items, ?int $parentId, int $depth) use (&$walk, &$kept, &$order, $meta, $existing, $keys, $deepest) {
+            abort_if($depth > $deepest, 422, __('Items can only be nested :depth deep.', ['depth' => $deepest]));
             foreach ($items as $item) {
                 abort_unless(is_array($item), 422, __('Each item must be an object.'));
                 $values = $this->values($item, $meta, $keys);
@@ -234,7 +238,7 @@ class StructureController extends Controller
         $walk($items, null, 1);
 
         // Kept params already point at their new parents, so cascading deletes spare them.
-        MetaParam::where('main_meta_id', $meta->id)->whereNotIn('id', $kept)->get()->each->delete();
+        MetaParam::withLayout()->where('main_meta_id', $meta->id)->whereNotIn('id', $kept)->get()->each->delete();
     }
 
     /**
@@ -386,7 +390,7 @@ class StructureController extends Controller
 
     private function paramTree(Meta $meta)
     {
-        $rows = MetaParam::where('main_meta_id', $meta->id)->with('links')->orderBy('order_number')->get();
+        $rows = MetaParam::withLayout()->where('main_meta_id', $meta->id)->with('links')->orderBy('order_number')->get();
 
         return $this->tree($rows, null);
     }

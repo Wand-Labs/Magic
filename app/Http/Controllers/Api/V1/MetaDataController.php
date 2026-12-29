@@ -1451,7 +1451,7 @@ class MetaDataController extends Controller
         $meta->loadMissing('type');
         abort_unless(in_array($meta->type?->code, self::DATA_TYPES, true), 422, 'Only datagrid, form, calendar, gantt, statement, report and model metas have data.');
         $origin = GridReuse::origin($meta);
-        $own = $origin === $meta ? MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get() : GridReuse::params($meta);
+        $own = $origin === $meta ? MetaParam::inFormOrder(MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get()) : GridReuse::params($meta);
         $sql = trim((string) $origin->query_string);
         // A meta with neither table nor query reads the query meta its ref_meta_id names (QueryDesign).
         if ($sql === '' && trim((string) $origin->table_name) === '') {

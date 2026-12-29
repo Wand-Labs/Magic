@@ -155,7 +155,7 @@ class ProcessFlow
      */
     public static function ports(Meta $meta, ?User $user): array
     {
-        $params = $meta->params()->whereNull('parent_id')->orderBy('order_number')->get()
+        $params = MetaParam::inFormOrder($meta->params()->topLevel()->orderBy('order_number')->get())
             ->reject(fn (MetaParam $p) => in_array($p->data_type, ['detail', 'subgrid'], true));
         $port = fn (string $field, ?string $label = null) => ['field' => $field, 'label' => $label ?: $field];
         $all = $params->map(fn (MetaParam $p) => $port($p->field_path, $p->label_name))->values()->all();

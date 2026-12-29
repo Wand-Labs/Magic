@@ -106,10 +106,10 @@ class MetaDerive
     /** The source's plain columns, top level. */
     private static function columns(Meta $source): Collection
     {
-        return MetaParam::where('main_meta_id', $source->id)->whereNull('parent_id')
+        return MetaParam::inFormOrder(MetaParam::where('main_meta_id', $source->id)->topLevel()
             ->whereNotIn('data_type', self::NOT_COLUMNS)
             ->when($source->type?->code === 'query', fn ($q) => $q->where('is_show', true))
-            ->orderBy('order_number')->orderBy('id')->get()
+            ->orderBy('order_number')->orderBy('id')->get())
             ->filter(fn (MetaParam $p) => preg_match('/^[A-Za-z_]\w*$/', (string) $p->field_path));
     }
 

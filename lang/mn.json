@@ -754,5 +754,7 @@
     "\":field\" is not a column of this grid.": "\":field\" нь энэ хүснэгтийн багана биш байна.",
     "\":field\" cannot be grouped by :period.": "\":field\"-г :period-оор бүлэглэх боломжгүй.",
     "Only numbers can be added up or averaged.": "Зөвхөн тоон баганыг нэмэх, дундажлах боломжтой.",
-    "More than :count columns. Put that field in the rows, group a date by month or year, or filter the records.": ":count-аас олон багана гарлаа. Тэр талбарыг мөрөнд тавих, огноог сар эсвэл жилээр бүлэглэх, эсвэл бичлэгээ шүүнэ үү."
+    "More than :count columns. Put that field in the rows, group a date by month or year, or filter the records.": ":count-аас олон багана гарлаа. Тэр талбарыг мөрөнд тавих, огноог сар эсвэл жилээр бүлэглэх, эсвэл бичлэгээ шүүнэ үү.",
+    "Only a form or model has sections, tabs, a sidebar or columns.": "Хэсэг, таб, хажуугийн цэс, багана зөвхөн маягт эсвэл модельд байна.",
+    "Pick what it draws: a section, tabs, a sidebar or columns.": "Юу зурахыг сонгоно уу: хэсэг, таб, хажуугийн цэс эсвэл багана."
 }

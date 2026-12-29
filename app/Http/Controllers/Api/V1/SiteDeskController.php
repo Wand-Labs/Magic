@@ -259,7 +259,7 @@ class SiteDeskController extends Controller
     /** @return Collection<int, array{column: string, label: string}> a form's own fields, in order */
     private function fieldsOf(int $formId): Collection
     {
-        return MetaParam::where('main_meta_id', $formId)->whereNull('parent_id')->whereNotNull('field_path')->where('field_path', '!=', 'id')->where('is_show', true)
+        return MetaParam::where('main_meta_id', $formId)->topLevel()->whereNotNull('field_path')->where('field_path', '!=', 'id')->where('is_show', true)
             ->orderBy('order_number')->get(['field_path', 'label_name', 'param_name'])
             ->map(fn (MetaParam $p) => ['column' => $p->field_path, 'label' => $p->label_name ?: $p->param_name]);
     }

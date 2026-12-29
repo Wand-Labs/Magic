@@ -24,10 +24,12 @@ use InvalidArgumentException;
 class MetaParamController extends Controller
 {
     /**
-     * GET /metas/{meta}/params?effective=1
+     * GET /metas/{meta}/params?effective=1&layout=1
      * Returns the rows of one meta as a nested tree (roots first, children inside). With
      * effective, a datagrid that reuses another gets the params it shows with: its bases'
-     * merged with its own (GridReuse). Without it, only its own, as the builder edits them.
+     * merged with its own (GridReuse). Without it, only its own, as the builder edits them. With
+     * layout, a form's sections, tabs… (MetaParam::LAYOUT) come too, their fields inside; without
+     * it their fields are listed as if at the top.
      */
     public function index(Request $request, Meta $meta): JsonResponse
     {
@@ -35,10 +37,17 @@ class MetaParamController extends Controller
 
         $rows = $request->boolean('effective') && GridReuse::reuses($meta)
             ? GridReuse::params($meta)
-            : MetaParam::where('main_meta_id', $meta->id)
+            : MetaParam::withLayout()->where('main_meta_id', $meta->id)
                 ->with('links')
                 ->orderBy('order_number')
                 ->get();
+        if (! $request->boolean('layout')) {
+            $layouts = $rows->where('data_type', MetaParam::LAYOUT)->pluck('id')->all();
+            if ($layouts) {
+                $rows = MetaParam::inFormOrder($rows->where('data_type', '<>', MetaParam::LAYOUT)->values())
+                    ->each(fn (MetaParam $p) => in_array($p->parent_id, $layouts, true) ? $p->setAttribute('parent_id', null) : null);
+            }
+        }
 
         // A filter without a lookup or list of its own picks with its form field's (filter_as).
         foreach (FilterLookups::borrowed($meta, $rows) as $field => $formField) {
@@ -176,6 +185,12 @@ class MetaParamController extends Controller
             }
         }
 
+        // What lays a form out: sections, tabs… Only a form or model draws them.
+        if (($data['data_type'] ?? $current?->data_type) === MetaParam::LAYOUT) {
+            abort_unless(in_array($owner->type?->code, ['form', 'model'], true), 422, __('Only a form or model has sections, tabs, a sidebar or columns.'));
+            abort_unless(in_array($data['render_type'] ?? $current?->render_type, MetaParam::LAYOUTS, true), 422, __('Pick what it draws: a section, tabs, a sidebar or columns.'));
+        }
+
         $problem = Autonumber::problem($data['json_config']['autonumber'] ?? null);
         // A detail's criteria (when a save takes it) must at least read.
         if ($problem === null && isset($data['json_config']['criteria'])) {
@@ -236,7 +251,7 @@ class MetaParamController extends Controller
             if ($id === $ancestorId) {
                 return true;
             }
-            $id = MetaParam::whereKey($id)->value('parent_id');
+            $id = MetaParam::withLayout()->whereKey($id)->value('parent_id');
         }
 
         return false;
