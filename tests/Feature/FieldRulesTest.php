@@ -73,6 +73,22 @@ class FieldRulesTest extends TestCase
         $this->postJson("/api/metas/{$this->form}/data", $this->order(['notes' => 'x', 'lines' => $lines]))->assertCreated()->assertJsonCount(1, 'lines');
     }
 
+    public function test_lines_decide_about_the_record(): void
+    {
+        $this->rules('proc_order_form', 'notes', [['type' => 'require', 'when' => [...$this->when('lines.quantity', '>', '5'), ...$this->when('lines.unit_price', '=', '10')]]]);
+        $item = DB::table('proc_items')->value('id');
+        $line = fn (int $quantity, int $price) => ['item_id' => $item, 'quantity' => $quantity, 'unit_price' => $price];
+        $save = fn (array $lines) => $this->postJson("/api/metas/{$this->form}/data", $this->order(['notes' => null, 'lines' => $lines]));
+
+        // One line must meet both.
+        $save([$line(9, 1), $line(1, 10)])->assertCreated();
+        $save([$line(1, 1), $line(9, 10)])->assertJsonValidationErrors('notes');
+
+        $this->rules('proc_order_form', 'notes', [['type' => 'require', 'when' => $this->when('lines', 'not_empty')]]);
+        $save([])->assertCreated();
+        $save([$line(1, 1)])->assertJsonValidationErrors('notes');
+    }
+
     public function test_rules_are_checked_when_the_field_is_saved(): void
     {
         $param = MetaParam::where('main_meta_id', $this->form)->where('field_path', 'notes')->first();

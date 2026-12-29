@@ -1247,7 +1247,9 @@ class MetaDataController extends Controller
 
     /**
      * A form's detail params: data_type "detail", ref_meta_id = the form describing one line,
-     * json_config.foreign_key = the line column pointing back at this record. Optionally
+     * json_config.foreign_key = the line column pointing back at this record. Without one, a
+     * model's record connects lines kept by a model through their src_meta_id and src_record_id
+     * (ModelColumns). Optionally
      * json_config.amount = [column, column] multiplied per line and summed into total_field.
      * json_config.one = true makes it one-to-one: at most one record points back, and it is
      * sent and returned as one object (or null) instead of a list of lines.
@@ -1256,23 +1258,29 @@ class MetaDataController extends Controller
      * $parents are the forms above, so a form can't be a line of itself.
      *
      * @param  list<int>  $parents
-     * @return array<int, array{field: string, one: bool, criteria: ?string, rules: ?array, source: array, foreign_key: string, amount: ?array, total_field: ?string, details: array}>
+     * @return array<int, array{field: string, one: bool, criteria: ?string, rules: ?array, source: array, foreign_key: string, by_source: bool, amount: ?array, total_field: ?string, details: array}>
      */
     private function details(Meta $meta, array $parents = []): array
     {
-        if (! in_array($meta->type?->code, ['form', 'report'], true)) {
+        if (! in_array($meta->type?->code, ['form', 'report', 'model'], true)) {
             return [];
         }
         $parents[] = $meta->id;
+        $model = ModelColumns::modelOf(trim((string) $meta->table_name));
 
-        return MetaParam::where('main_meta_id', $meta->id)->where('data_type', 'detail')->whereNotNull('ref_meta_id')
+        $details = MetaParam::where('main_meta_id', $meta->id)->where('data_type', 'detail')->whereNotNull('ref_meta_id')
             ->orderBy('order_number')->get()
             // json_config.view_only: lines a form script shows (fill()); never loaded, checked, saved or deleted here.
             ->reject(fn (MetaParam $param) => ($param->json_config['view_only'] ?? false) === true)
             ->values()
-            ->map(function (MetaParam $param) use ($parents) {
+            ->map(function (MetaParam $param) use ($parents, $model) {
                 $child = Meta::find($param->ref_meta_id);
                 $fk = $param->json_config['foreign_key'] ?? null;
+                $bySource = $model && $child && ($fk ?? '') === '' && ModelColumns::modelOf(trim((string) $child->table_name));
+                if ($bySource) {
+                    abort_unless(ModelColumns::hasSource(trim((string) $child->table_name)), 422, __('The lines of ":field" can\'t be connected yet: open ":model" and apply its table to the database.', ['field' => $param->field_path, 'model' => $child->name]));
+                    $fk = 'src_record_id';
+                }
                 abort_unless($child && is_string($fk), 422, __('The detail ":field" needs a line form and a foreign_key.', ['field' => $param->field_path]));
                 abort_if(in_array($child->id, $parents, true), 422, __('The detail ":field" uses a form that is already above it.', ['field' => $param->field_path]));
                 abort_if(count($parents) > self::DETAIL_DEPTH, 422, 'Lines can have lines only '.self::DETAIL_DEPTH.' levels deep.');
@@ -1290,12 +1298,18 @@ class MetaDataController extends Controller
                     'rules' => $param->json_config['rules'] ?? null,
                     'source' => $source,
                     'foreign_key' => $fk,
-                    'where' => self::lineWhere($param, $source['table']),
+                    'by_source' => $bySource,
+                    'where' => ($bySource ? ['src_meta_id' => $model] : []) + self::lineWhere($param, $source['table']),
                     'amount' => self::amountColumns($amount, $source['columns']),
                     'total_field' => $param->json_config['total_field'] ?? null,
                     'details' => $this->details($child, $parents),
                 ];
             })->all();
+        // Two such details over the same rows would each delete the other's lines on a save.
+        $same = collect($details)->where('by_source', true)->duplicates(fn (array $d) => json_encode([$d['source']['table'], $d['where']]))->keys()->first();
+        abort_if($same !== null, 422, __('The detail ":field" keeps its lines in the same model as another detail. Give one of them a foreign_key.', ['field' => $details[$same]['field'] ?? '']));
+
+        return $details;
     }
 
     /**
@@ -1314,7 +1328,7 @@ class MetaDataController extends Controller
         }
         $user = $request->user();
         $app = (int) $request->input('_context.app_meta_id');
-        $sent = array_filter($request->except('_context'), fn ($v) => ! is_array($v));
+        $sent = FieldRules::vars($request->except('_context'));
         $vars = $sent + (array) $before + Criteria::userVars($user)
             + ['appMetaId' => $app && Access::can($user, $app, 'view') ? $app : null];
 

@@ -149,6 +149,9 @@ class Structure
                     if (isset($specs['company_id']['own'])) {
                         $t->index('company_id');
                     }
+                    if (isset($specs['src_meta_id']['own'], $specs['src_record_id']['own'])) {
+                        $t->index(['src_meta_id', 'src_record_id']);
+                    }
                     $t->timestamps();
                 });
             } catch (Throwable $e) {
@@ -182,6 +185,8 @@ class Structure
                             $t->dropUnique(self::uniqueIndex($table, $name));
                             $t->unique(['company_id', $name], self::uniqueIndex($table, $name));
                         }
+                    } elseif ($spec['name'] === 'src_record_id' && isset($spec['own'], $applied['src_meta_id']['own'])) {
+                        $t->index(['src_meta_id', 'src_record_id']);
                     }
                 });
                 $wasUnique = $change['kind'] === 'change' && ($before['unique'] ?? false);
@@ -232,7 +237,7 @@ class Structure
     /** @return list<MetaParam> the structure's own params (not nested ones), in order */
     private static function params(Meta $meta): array
     {
-        return MetaParam::inFormOrder($meta->params()->topLevel()->when($meta->isModel(), fn ($q) => $q->whereNotIn('data_type', ['subgrid', Connections::TYPE]))->orderBy('order_number')->orderBy('id')->get())->all();
+        return MetaParam::inFormOrder($meta->params()->topLevel()->when($meta->isModel(), fn ($q) => $q->whereNotIn('data_type', ['detail', 'subgrid', Connections::TYPE]))->orderBy('order_number')->orderBy('id')->get())->all();
     }
 
     /** The workflow a model's records move through: its ref_meta_id. */

@@ -141,6 +141,36 @@ class ModelColumnsTest extends TestCase
         $this->postJson("/api/metas/{$old->id}/data", ['name' => 'New', 'code' => 'b', 'company_id' => 'Acme'])->assertCreated()->assertJsonPath('company_id', 'Acme');
     }
 
+    public function test_a_models_records_are_lines_of_other_models_without_a_foreign_key(): void
+    {
+        $orders = $this->model('mc_orders', [['title', 'string', []], ['items', 'detail', ['ref_meta_id' => $this->model->id]]]);
+        $bills = $this->model('mc_bills', [['title', 'string', []], ['items', 'detail', ['ref_meta_id' => $this->model->id]]]);
+        foreach ([$orders, $bills] as $meta) {
+            $this->postJson("/api/metas/{$meta->id}/structure/apply")->assertOk()->assertJsonPath('plan.problems', []);
+        }
+        $save = fn (Meta $meta, string $name) => $this->postJson("/api/metas/{$meta->id}/data", ['title' => 'T', 'items' => [['name' => $name, 'src_record_id' => 99]]])->assertCreated()->json();
+        $order = $save($orders, 'Pen');
+        $bill = $save($bills, 'Cup');
+
+        // Both records have the same id: each keeps its own lines, also when one is changed or deleted.
+        $this->assertSame($order['id'], $bill['id']);
+        $this->assertSame([[$orders->id, $order['id']], [$bills->id, $bill['id']]], DB::table('mc_items')->orderBy('id')->get()->map(fn ($r) => [$r->src_meta_id, $r->src_record_id])->all());
+        $this->assertSame(CustomerSchema::current()->id, DB::table('mc_items')->value('company_id'));
+        $url = "/api/metas/{$orders->id}/data/{$order['id']}";
+        $this->putJson($url, ['title' => 'T', 'items' => [['id' => $order['items'][0]['id'], 'name' => 'Pencil'], ['name' => 'Ink']]])->assertOk();
+        $this->assertSame(['Pencil', 'Ink'], array_column($this->getJson($url)->assertOk()->json('items'), 'name'));
+        $this->deleteJson($url)->assertNoContent();
+        $this->assertSame(['Cup'], DB::table('mc_items')->pluck('name')->all());
+
+        // A form over the model's table finds the same lines; a second detail over them is refused.
+        $form = Meta::create(['code' => 'mc_bill_form', 'name' => 'F', 'table_name' => 'mc_bills', 'type_id' => MetaType::where('code', 'form')->value('id'), 'is_active' => true]);
+        $this->param($form, 'title', 'string', 1);
+        $this->param($form, 'items', 'detail', 2, ['ref_meta_id' => $this->model->id]);
+        $this->getJson("/api/metas/{$form->id}/data/{$bill['id']}")->assertOk()->assertJsonPath('items.0.name', 'Cup');
+        $this->param($form, 'more', 'detail', 3, ['ref_meta_id' => $this->model->id]);
+        $this->getJson("/api/metas/{$form->id}/data/{$bill['id']}")->assertUnprocessable();
+    }
+
     public function test_a_params_description_is_kept_and_copied(): void
     {
         $id = $this->postJson("/api/metas/{$this->model->id}/params", ['field_path' => 'size', 'param_name' => 'size', 'data_type' => 'string', 'order_number' => 5, 'description' => 'In centimetres'])

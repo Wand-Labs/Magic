@@ -8,7 +8,9 @@ use Illuminate\Contracts\Database\Query\Builder;
 
 /**
  * The columns every model's table has besides its params: status_id, the company the record belongs
- * to, and who made and last changed it (created_at, updated_at and id come with every structure).
+ * to, who made and last changed it, and for a record that is a line of another model's record,
+ * that model and record (src_meta_id, src_record_id: what a detail without a foreign_key connects
+ * by). created_at, updated_at and id come with every structure.
  * The server fills them in, forms and imports never do, and no screen shows them unless the model
  * has a param of that name.
  *
@@ -16,7 +18,7 @@ use Illuminate\Contracts\Database\Query\Builder;
  */
 class ModelColumns
 {
-    private const LABELS = ['status_id' => 'Status', 'company_id' => 'Company', 'created_by' => 'Created by', 'updated_by' => 'Changed by'];
+    private const LABELS = ['status_id' => 'Status', 'company_id' => 'Company', 'created_by' => 'Created by', 'updated_by' => 'Changed by', 'src_meta_id' => 'Source model', 'src_record_id' => 'Source record'];
 
     /**
      * The columns as Structure makes them; own marks them, as a param made into a column of the
@@ -37,11 +39,12 @@ class ModelColumns
         return self::made()[strtolower($table)]['columns'] ?? [];
     }
 
-    /** @return array<string, array{columns: list<string>, shared: bool}> by table, those with such columns */
+    /** @return array<string, array{meta: int, columns: list<string>, shared: bool}> by table, those with such columns */
     private static function made(): array
     {
-        app()->scopedIf('model.columns', fn () => MetaStructure::get(['table_name', 'columns', 'is_shared'])
+        app()->scopedIf('model.columns', fn () => MetaStructure::get(['meta_id', 'table_name', 'columns', 'is_shared'])
             ->mapWithKeys(fn (MetaStructure $s) => [strtolower($s->table_name) => [
+                'meta' => (int) $s->meta_id,
                 'columns' => array_keys(array_filter($s->columns ?? [], fn (array $c) => $c['own'] ?? false)),
                 'shared' => $s->is_shared,
             ]])->filter(fn (array $made) => (bool) $made['columns'])->all());
@@ -58,6 +61,18 @@ class ModelColumns
     public static function byCompany(string $table): bool
     {
         return in_array('company_id', self::of($table), true);
+    }
+
+    /** The model that made this table, so every form over the table finds the same lines; null when none did. */
+    public static function modelOf(string $table): ?int
+    {
+        return self::made()[strtolower($table)]['meta'] ?? null;
+    }
+
+    /** Whether this table's records can be lines of any model's record without a column of their own for it. */
+    public static function hasSource(string $table): bool
+    {
+        return array_diff(['src_meta_id', 'src_record_id'], self::of($table)) === [];
     }
 
     /**
