@@ -379,6 +379,18 @@ CREATE TABLE "meta_permissions" (
     "can_delete" boolean NOT NULL DEFAULT false
 )
 -- @@
+CREATE TABLE "meta_pivots" (
+    "id" bigserial,
+    "meta_id" bigint NOT NULL,
+    "name" character varying(100) NOT NULL,
+    "layout" json NOT NULL,
+    "is_shared" boolean NOT NULL DEFAULT false,
+    "is_default" boolean NOT NULL DEFAULT false,
+    "created_by" bigint,
+    "created_at" timestamp(0) without time zone,
+    "updated_at" timestamp(0) without time zone
+)
+-- @@
 CREATE TABLE "meta_process_behaviour" (
     "id" bigserial,
     "workflow_id" bigint NOT NULL,
@@ -876,6 +888,8 @@ ALTER TABLE "meta_permissions" ADD CONSTRAINT "meta_permissions_pkey" PRIMARY KE
 -- @@
 ALTER TABLE "meta_permissions" ADD CONSTRAINT "meta_permissions_meta_id_role_id_unique" UNIQUE (meta_id, role_id)
 -- @@
+ALTER TABLE "meta_pivots" ADD CONSTRAINT "meta_pivots_pkey" PRIMARY KEY (id)
+-- @@
 ALTER TABLE "meta_process_behaviour" ADD CONSTRAINT "meta_process_behaviour_pkey" PRIMARY KEY (id)
 -- @@
 ALTER TABLE "meta_process_transition" ADD CONSTRAINT "meta_process_transition_pkey" PRIMARY KEY (id)
@@ -1133,6 +1147,8 @@ ALTER TABLE "meta_params" ADD CONSTRAINT "meta_params_ref_meta_id_foreign" FOREI
 ALTER TABLE "meta_permissions" ADD CONSTRAINT "meta_permissions_meta_id_foreign" FOREIGN KEY (meta_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
 ALTER TABLE "meta_permissions" ADD CONSTRAINT "meta_permissions_role_id_foreign" FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE
+-- @@
+ALTER TABLE "meta_pivots" ADD CONSTRAINT "meta_pivots_meta_id_foreign" FOREIGN KEY (meta_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
 ALTER TABLE "meta_process_behaviour" ADD CONSTRAINT "meta_process_behaviour_workflow_id_foreign" FOREIGN KEY (workflow_id) REFERENCES meta_process_workflow(id) ON DELETE CASCADE
 -- @@
@@ -1426,3 +1442,5 @@ INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_103113_add_d
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_105253_create_meta_record_map_table', 1)
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_105903_let_buttons_connect_records', 1)
+-- @@
+INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_111016_create_meta_pivots_table', 1)

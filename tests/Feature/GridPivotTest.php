@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Meta;
 use App\Models\MetaParam;
 use App\Models\MetaType;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -92,5 +93,42 @@ class GridPivotTest extends TestCase
         DB::table('pv_sales')->insert(array_map(fn (int $i) => ['kind' => "k{$i}"], range(1, 101)));
         $this->getJson("/api/metas/{$this->sales}/pivot?cols[]=kind&agg=count")->assertUnprocessable();
         $this->getJson("/api/metas/{$this->sales}/pivot?rows[]=kind&agg=count")->assertOk()->assertJsonPath('total', 105);
+    }
+
+    public function test_people_keep_and_share_versions(): void
+    {
+        $admin = auth()->user();
+        $url = "/api/metas/{$this->sales}/pivots";
+        $layout = ['rows' => ['kind'], 'cols' => ['sold_on:month'], 'agg' => 'sum', 'value' => 'amount'];
+        $role = Role::create(['name' => 'Seller', 'code' => 'seller']);
+        $this->putJson("/api/metas/{$this->sales}/permissions", ['rows' => [['role_id' => $role->id, 'can_view' => true]]])->assertOk();
+        [$bat, $saraa, $stranger] = User::factory()->count(3)->create()->all();
+        $bat->roles()->attach($role);
+        $saraa->roles()->attach($role);
+
+        // Private until shared; a person who doesn't design the grid can't choose what it opens with.
+        Sanctum::actingAs($bat);
+        $id = $this->postJson($url, ['name' => 'By month', 'layout' => $layout])->assertCreated()->assertJsonPath('is_shared', false)->json('id');
+        $this->postJson($url, ['name' => 'x', 'layout' => ['agg' => 'drop'] + $layout])->assertUnprocessable();
+        $this->putJson("{$url}/{$id}", ['is_shared' => true, 'is_default' => true])->assertForbidden();
+        Sanctum::actingAs($saraa);
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'versions')->assertJsonPath('can_default', false);
+        $this->putJson("{$url}/{$id}", ['name' => 'Mine'])->assertNotFound();
+
+        Sanctum::actingAs($bat);
+        $this->putJson("{$url}/{$id}", ['is_shared' => true])->assertOk()->assertJsonPath('name', 'By month');
+        Sanctum::actingAs($saraa);
+        $this->getJson($url)->assertJsonPath('versions.0.layout', $layout)->assertJsonPath('versions.0.by', $bat->name)->assertJsonPath('versions.0.can_edit', false);
+        $this->deleteJson("{$url}/{$id}")->assertForbidden();
+        Sanctum::actingAs($stranger);
+        $this->getJson($url)->assertForbidden();
+
+        // A designer picks one default; it stops being one when no longer shared.
+        Sanctum::actingAs($admin);
+        $this->putJson("{$url}/{$id}", ['is_default' => true])->assertOk()->assertJsonPath('is_default', true);
+        $other = $this->postJson($url, ['name' => 'All', 'layout' => $layout, 'is_shared' => true, 'is_default' => true])->assertCreated()->json('id');
+        $this->assertDatabaseHas('meta_pivots', ['id' => $id, 'is_default' => false]);
+        $this->putJson("{$url}/{$other}", ['is_shared' => false])->assertOk()->assertJsonPath('is_default', false);
+        $this->deleteJson("{$url}/{$id}")->assertNoContent();
     }
 }

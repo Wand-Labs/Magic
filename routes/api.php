@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\V1\MetaCopyController;
 use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Http\Controllers\Api\V1\MetaLibraryController;
 use App\Http\Controllers\Api\V1\MetaParamController;
+use App\Http\Controllers\Api\V1\MetaPivotController;
 use App\Http\Controllers\Api\V1\MetaStructureController;
 use App\Http\Controllers\Api\V1\MetaTransferController;
 use App\Http\Controllers\Api\V1\MetaTypeController;
@@ -273,6 +274,8 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
     Route::put('/metas/{meta}/page', [PageController::class, 'save'])->middleware('meta.version');
     // A datagrid's widget views: its rows shown as library widgets, columns mapped to settings.
     Route::put('/metas/{meta}/widget-views', [GridWidgetViewController::class, 'save'])->middleware('meta.version');
+    // The versions of a grid's pivot table people keep and share.
+    Route::apiResource('metas.pivots', MetaPivotController::class)->except('show');
     // The builder studio: an app's menu, a grid's columns, a form's fields or a tab set's tabs in one save.
     Route::put('/metas/{meta}/structure', [StructureController::class, 'save'])->middleware('meta.version');
     Route::put('/metas/{meta}/app', [StructureController::class, 'saveApp'])->middleware('meta.version');

@@ -762,5 +762,6 @@
     ":field has a record that does not exist or that you may not see.": ":field талбарт байхгүй эсвэл таны харах эрхгүй бичлэг байна.",
     "This button needs a meta to connect to.": "Энэ товчинд холбох мета сонгоогүй байна.",
     "Choose the datagrid or model whose records this button connects.": "Энэ товчны холбох бичлэгүүдтэй datagrid эсвэл моделийг сонгоно уу.",
-    "Connections": "Холбоосууд"
+    "Connections": "Холбоосууд",
+    "Only the person who made this pivot version or a designer can change it.": "Энэ пивот хувилбарыг зөвхөн үүсгэсэн хүн эсвэл дизайнер өөрчилж болно."
 }

@@ -232,6 +232,8 @@ class MetaDataController extends Controller
 
     public const PIVOT_COLUMNS = 100;
 
+    public const PIVOT_AGGS = ['count', 'sum', 'avg', 'min', 'max', 'show'];
+
     /**
      * GET /metas/{meta}/pivot?rows[]=&cols[]=&agg=&value=&search=&filter[field]=&scope[field]=
      *
@@ -250,7 +252,7 @@ class MetaDataController extends Controller
             'rows.*' => ['string', 'distinct'],
             'cols' => ['sometimes', 'array', 'max:3'],
             'cols.*' => ['string', 'distinct'],
-            'agg' => ['required', Rule::in(['count', 'sum', 'avg', 'min', 'max', 'show'])],
+            'agg' => ['required', Rule::in(self::PIVOT_AGGS)],
             'value' => ['required_unless:agg,count', 'nullable', 'string'],
         ]);
         $source = $this->source($meta);
