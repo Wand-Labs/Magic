@@ -8,7 +8,6 @@ use App\Models\MetaParam;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -18,7 +17,7 @@ use Illuminate\Support\Str;
  *
  * A chart reads from its query_string, its table_name (any column of the table) or, with
  * neither, the query meta its ref_meta_id names (the query's columns; :user_id and :today are
- * bound) or the model it names. A model also has a chart of its own (json_config.view_chart). A
+ * bound) or the model it names. A model or datagrid also has a chart of its own (json_config.view_chart). A
  * model's fields go by their labels, and its lookups and statuses by their names; without an x it
  * is grouped by the first field that fits. Its values, group by, split and filters are its params (MetaSettings::chartConfig),
  * shown in json_config like the rest:
@@ -100,7 +99,7 @@ class ChartQuery
      *
      * @param  array<string, mixed>  $filterValues
      * @param  list<array{column: string, op: string, value: string}>  $dashboardFilters
-     * @param  ?Builder  $records  a model's records as its grid's search and filters leave them, instead of all
+     * @param  ?Builder  $records  a model's or datagrid's own records, as its search and filters leave them
      * @return array{type: string, format: string, group_by: ?string, bucket: ?string, series: array, rows: array, truncated: bool, filters: array, kpi?: array}
      */
     public static function run(Meta $chart, array $config, ?User $user, ?string $from = null, ?string $to = null, array $filterValues = [], array $dashboardFilters = [], ?Builder $records = null): array
@@ -291,10 +290,10 @@ class ChartQuery
         };
     }
 
-    /** The model whose records the chart reads: itself, or the one its ref_meta_id names when it has no query or table. */
+    /** The model or grid whose records the chart reads: itself, or the model its ref_meta_id names when it has no query or table. */
     private static function model(Meta $chart): ?Meta
     {
-        if ($chart->isModel()) {
+        if ($chart->isModel() || $chart->type?->code === 'datagrid') {
             return $chart;
         }
         if (! $chart->ref_meta_id || trim((string) $chart->query_string) !== '' || trim((string) $chart->table_name) !== '') {
@@ -305,27 +304,30 @@ class ChartQuery
         return $model?->isModel() ? $model : null;
     }
 
-    /** @return list<array{name: string, kind: string, label: string}> a model's fields that are in its table, never its secrets */
+    /** @return list<array{name: string, kind: string, label: string}> a model's or grid's columns, never its secrets */
     private static function modelColumns(Meta $model): array
     {
-        $table = self::table($model);
-        $types = array_column(Schema::getColumns($table), 'type_name', 'name');
-        $params = self::modelParams($model);
-
-        return $params->reject(fn (MetaParam $p) => in_array($p->field_path, SecretFields::of($params, $table), true))
-            ->filter(fn (MetaParam $p) => isset($types[$p->field_path]))->unique('field_path')
-            ->map(fn (MetaParam $p) => [
+        $source = app(MetaDataController::class)->source($model);
+        $secret = SecretFields::of($source['params'], $source['table']);
+        $columns = $source['params']->filter(fn (MetaParam $p) => in_array($p->field_path, $source['columns'], true) && ! in_array($p->field_path, $secret, true))
+            ->unique('field_path')->map(fn (MetaParam $p) => [
                 'name' => $p->field_path,
-                // Ids stand for names here, so they are no numbers to add up.
-                'kind' => self::isNamed($p) ? 'text' : self::kind($types[$p->field_path]),
+                'kind' => match (true) {
+                    // Ids stand for names here, so they are no numbers to add up.
+                    self::isNamed($p) => 'text',
+                    in_array($p->data_type, ['integer', 'decimal'], true) => 'number',
+                    in_array($p->data_type, ['date', 'datetime'], true) => 'date',
+                    $p->data_type === 'boolean' => 'boolean',
+                    default => 'text',
+                },
                 'label' => $p->label_name ?: $p->param_name,
             ])->values()->all();
-    }
+        // A grid run by a workflow has a status without a field for it.
+        if (in_array('status_id', $source['columns'], true) && ! in_array('status_id', array_column($columns, 'name'), true)) {
+            $columns[] = ['name' => 'status_id', 'kind' => 'text', 'label' => __('Status')];
+        }
 
-    /** @return Collection<int, MetaParam> */
-    private static function modelParams(Meta $model): Collection
-    {
-        return MetaParam::inFormOrder(MetaParam::where('main_meta_id', $model->id)->orderBy('order_number')->get());
+        return $columns;
     }
 
     private static function isNamed(MetaParam $param): bool
@@ -336,10 +338,12 @@ class ChartQuery
     /** What a model's chart groups by until something is picked: its status, a choice, a date by month, else its first field. */
     private static function usualGroup(Meta $model, array $names): array
     {
-        $params = self::modelParams($model)->filter(fn (MetaParam $p) => in_array($p->field_path, $names, true) && ! $p->is_primary);
+        if (in_array('status_id', $names, true) && GridReuse::origin($model)->ref_meta_id) {
+            return ['x' => 'status_id', 'bucket' => null];
+        }
+        $params = app(MetaDataController::class)->source($model)['params']->filter(fn (MetaParam $p) => in_array($p->field_path, $names, true) && ! $p->is_primary);
         $shown = $params->where('is_show', true);
-        $param = ($model->ref_meta_id ? $params->firstWhere('field_path', 'status_id') : null)
-            ?? $shown->first(fn (MetaParam $p) => self::isNamed($p) || is_array($p->json_config['options'] ?? null))
+        $param = $shown->first(fn (MetaParam $p) => self::isNamed($p) || is_array($p->json_config['options'] ?? null))
             ?? $shown->first(fn (MetaParam $p) => in_array($p->data_type, ['date', 'datetime'], true))
             ?? $shown->first();
 
@@ -349,7 +353,7 @@ class ChartQuery
     /** What a model's field shows for these values: a status's or looked-up record's name, yes or no. */
     private static function modelNames(Meta $model, string $field, array $values): array
     {
-        $param = self::modelParams($model)->firstWhere('field_path', $field);
+        $param = app(MetaDataController::class)->source($model)['params']->firstWhere('field_path', $field);
         if ($param?->data_type === 'boolean') {
             return ['1' => __('Yes'), '' => __('No')];
         }

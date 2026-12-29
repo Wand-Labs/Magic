@@ -1527,7 +1527,7 @@ class MetaDataController extends Controller
      *
      * @return array{query: ?string, table: ?string, columns: string[], key: string, params: Collection}
      */
-    private function source(Meta $meta, bool $forWrite = false): array
+    public function source(Meta $meta, bool $forWrite = false): array
     {
         $meta->loadMissing('type');
         abort_unless(in_array($meta->type?->code, self::DATA_TYPES, true), 422, 'Only datagrid, form, calendar, gantt, statement, report and model metas have data.');

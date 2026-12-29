@@ -10,7 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * The numbers behind chart metas and models' charts (see ChartQuery for what json_config holds), and the
+ * The numbers behind chart metas and the charts of models and datagrids (see ChartQuery for what json_config holds), and the
  * columns the chart builder can pick from.
  */
 class ChartController extends Controller
@@ -24,8 +24,8 @@ class ChartController extends Controller
     {
         Access::require($request->user(), $meta, 'view');
         $this->requireChart($meta);
-        if ($meta->isModel()) {
-            return $this->ofModel($request, $meta);
+        if ($meta->type->code !== 'chart') {
+            return $this->ofRecords($request, $meta, (array) ($meta->json_config['view_chart'] ?? []));
         }
 
         $filters = $request->query('filter');
@@ -34,13 +34,12 @@ class ChartController extends Controller
     }
 
     /**
-     * A model's own chart (json_config.view_chart), of the records its grid's search=, filter[] and
+     * A model's or datagrid's own chart (json_config.view_chart), of the records its search=, filter[] and
      * scope[] leave; chart[column]=value changes the chart's own filters.
      */
-    private function ofModel(Request $request, Meta $model): JsonResponse
+    private function ofRecords(Request $request, Meta $model, array $config): JsonResponse
     {
         Access::requireRecords($request->user(), $model);
-        $config = (array) ($model->json_config['view_chart'] ?? []);
         [$records, $missing] = app(MetaDataController::class)->records($request, $model);
         if (! $records) {
             return response()->json(['type' => $config['type'] ?? 'column', 'format' => 'number', 'group_by' => null, 'bucket' => null, 'series' => [], 'rows' => [], 'truncated' => false, 'filters' => [], 'missing_filters' => $missing]);
@@ -91,6 +90,9 @@ class ChartController extends Controller
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
         ]);
+        if ($meta->type->code !== 'chart') {
+            return $this->ofRecords($request, $meta, $data['config']);
+        }
 
         return response()->json(ChartQuery::run($meta, $data['config'], $request->user(), $data['from'] ?? null, $data['to'] ?? null));
     }
@@ -107,6 +109,6 @@ class ChartController extends Controller
     private function requireChart(Meta $meta): void
     {
         $meta->loadMissing('type');
-        abort_unless($meta->type?->code === 'chart' || $meta->isModel(), 422, 'Only chart metas and models draw charts.');
+        abort_unless(in_array($meta->type?->code, ['chart', 'model', 'datagrid'], true), 422, 'Only chart, model and datagrid metas draw charts.');
     }
 }

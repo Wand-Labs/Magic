@@ -159,4 +159,23 @@ class GridPivotTest extends TestCase
         Sanctum::actingAs(User::factory()->create());
         $this->getJson("{$url}/chart")->assertForbidden();
     }
+
+    public function test_a_datagrid_has_a_chart_too(): void
+    {
+        $grid = Meta::create(['code' => 'pv_grid', 'name' => 'Grid', 'type_id' => MetaType::where('code', 'datagrid')->value('id'), 'is_active' => true,
+            'query_string' => 'SELECT id, kind, amount, shop_id FROM pv_sales WHERE amount > 5']);
+        foreach ([['kind', 'string', ['is_criteria' => true]], ['amount', 'decimal', []], ['shop_id', 'integer', ['is_select' => true, 'ref_meta_id' => Meta::where('code', 'pv_shops')->value('id')]]] as $i => [$field, $type, $extra]) {
+            MetaParam::create($extra + ['main_meta_id' => $grid->id, 'order_number' => $i + 1, 'field_path' => $field, 'param_name' => $field, 'data_type' => $type, 'is_show' => true]);
+        }
+        $url = "/api/metas/{$grid->id}";
+        // Its query's records, by the shop's name.
+        $this->getJson("{$url}/chart")->assertOk()->assertJsonPath('group_by', 'shop_id')->assertJsonPath('rows.0.label', 'North')->assertJsonPath('rows.0.values.m0', 2);
+        $config = ['type' => 'kpi', 'measures' => [['agg' => 'sum', 'column' => 'amount']]];
+        $this->postJson("{$url}/chart/preview", ['config' => $config])->assertOk()->assertJsonPath('kpi.value', 90);
+
+        // A grid reusing it has the same fields and a chart of its own.
+        $again = Meta::create(['code' => 'pv_again', 'name' => 'Again', 'type_id' => $grid->type_id, 'is_active' => true, 'ref_meta_id' => $grid->id, 'json_config' => ['view_chart' => $config]]);
+        $this->getJson("/api/metas/{$again->id}/chart?filter[kind]=nut")->assertOk()->assertJsonPath('kpi.value', null);
+        $this->getJson("/api/metas/{$again->id}/chart?filter[kind]=tea")->assertOk()->assertJsonPath('kpi.value', 90);
+    }
 }
