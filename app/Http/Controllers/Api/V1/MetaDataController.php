@@ -33,6 +33,7 @@ use App\Support\ProcessFlow;
 use App\Support\QueryDesign;
 use App\Support\RecordChecks;
 use App\Support\RecordLog;
+use App\Support\RichText;
 use App\Support\SecretFields;
 use App\Support\SessionValues;
 use App\Support\UserSettings;
@@ -537,6 +538,10 @@ class MetaDataController extends Controller
                 }
                 if ($p->field_path === 'status_id' && $statuses->isNotEmpty()) {
                     return $statuses[$value] ?? $value;
+                }
+
+                if ($p->render_type === RichText::RENDER_TYPE) {
+                    return RichText::plain((string) $value);
                 }
 
                 return $names->has($p->field_path) ? ($names[$p->field_path][$value] ?? $value) : $value;
@@ -1686,7 +1691,7 @@ class MetaDataController extends Controller
         $data = array_intersect_key($valid, array_flip($source['columns']));
         $this->checkOptions($source['params'], $data);
         $data = RecordChecks::run($source['table'], SecretFields::changed($source['params'], $source['table'], $data), $id);
-        $data = SecretFields::encrypted($source['params'], $source['table'], $data);
+        $data = RichText::cleaned($source['params'], SecretFields::encrypted($source['params'], $source['table'], $data));
 
         $lines = $this->checkLines($details, $valid);
 
@@ -1741,7 +1746,7 @@ class MetaDataController extends Controller
             foreach ($lines[$detail['field']] as $i => $line) {
                 $at = $detail['one'] ? "{$prefix}{$detail['field']}." : "{$prefix}{$detail['field']}.{$i}.";
                 $this->checkOptions($detail['source']['params'], $line, $at);
-                $lines[$detail['field']][$i] = array_merge($line, $this->checkLines($detail['details'], $line, $at));
+                $lines[$detail['field']][$i] = array_merge(RichText::cleaned($detail['source']['params'], $line), $this->checkLines($detail['details'], $line, $at));
             }
         }
 

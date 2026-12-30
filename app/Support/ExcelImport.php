@@ -369,7 +369,7 @@ class ExcelImport
             $ok = false;
         }
 
-        return $ok ? ['id' => $id === null ? null : (int) $id, 'values' => $values] : null;
+        return $ok ? ['id' => $id === null ? null : (int) $id, 'values' => RichText::cleaned($check, $values)] : null;
     }
 
     /** @return array{0: mixed, 1: ?string} the value and, if it can't be used, why */

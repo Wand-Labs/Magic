@@ -511,7 +511,7 @@ class Documents
      * a saved record, or a form's values not saved yet.
      *
      * @param  Collection<int, MetaParam>  $params
-     * @return array{values: array, names: array, lines: array<string, list<array{values: array, names: array}>>, session: array}
+     * @return array{values: array, names: array, html: array<string, string>, lines: array<string, list<array{values: array, names: array}>>, session: array}
      */
     public static function recordFrom(Collection $params, array $row, ?User $user): array
     {
@@ -533,11 +533,14 @@ class Documents
             }, array_values($rows), array_keys(array_values($rows)));
         }
 
-        return ['values' => $row, 'names' => $names, 'lines' => $lines, 'session' => self::session($user)];
+        // Text editors' formatting, for where a field prints alone.
+        $html = array_map(RichText::clean(...), array_filter(array_intersect_key($row, $params->where('render_type', RichText::RENDER_TYPE)->keyBy('field_path')->all()), is_string(...)));
+
+        return ['values' => $row, 'names' => $names, 'html' => $html, 'lines' => $lines, 'session' => self::session($user)];
     }
 
     /**
-     * The names lookups show for each row: [row index => [field => name]].
+     * The names lookups show for each row, and text editors' text: [row index => [field => name]].
      *
      * @param  Collection<int, MetaParam>  $params
      */
@@ -547,6 +550,13 @@ class Documents
         foreach ($params->where('data_type', Connections::TYPE) as $p) {
             foreach ($rows as $i => $row) {
                 $out[$i][$p->field_path] = implode(', ', array_filter(data_get($row, $p->field_path.'.*.label') ?? []));
+            }
+        }
+        foreach ($params->where('render_type', RichText::RENDER_TYPE) as $p) {
+            foreach ($rows as $i => $row) {
+                if (is_string($row[$p->field_path] ?? null)) {
+                    $out[$i][$p->field_path] = RichText::plain($row[$p->field_path]);
+                }
             }
         }
         foreach ($params->filter(fn (MetaParam $p) => $p->is_select && $p->ref_meta_id) as $p) {
@@ -628,7 +638,10 @@ class Documents
             .'.pg:after { content: counter(page); }'
             .'table.lines { width: 100%; border-collapse: collapse; } table.lines th { font-weight: bold; text-align: left; }'
             .'table.lines td, table.lines th { padding: 1.2mm 1.5mm; vertical-align: top; } table.lines tr { page-break-inside: avoid; }'
-            .'thead { display: table-header-group; } .text-section p { margin: 0 0 1.5mm 0; }'
+            .'thead { display: table-header-group; } .text-section p, .rich p, .rich ul, .rich ol, .rich table { margin: 0 0 1.5mm 0; }'
+            .'.rich h1, .rich h2, .rich h3, .rich h4 { margin: 0 0 1.5mm 0; font-size: 1.15em; } .rich h1, .rich h2 { font-size: 1.4em; } .rich ul, .rich ol { padding-left: 5mm; }'
+            .'.rich blockquote { margin: 0 0 1.5mm 0; padding-left: 3mm; border-left: 1.5pt solid #d0d5dd; }'
+            .'.rich table { border-collapse: collapse; } .rich td, .rich th { border: 0.5pt solid #98a2b3; padding: 0.8mm 1.2mm; text-align: left; }'
             .'</style></head><body>'
             .($header['height'] > 0 ? '<div id="header">'.self::backgroundHtml($meta, $header, $page).self::elementsHtml($meta, $header['elements'], $first, $page).'</div>' : '')
             .($footer['height'] > 0 ? '<div id="footer">'.self::backgroundHtml($meta, $footer, $page).self::elementsHtml($meta, $footer['elements'], $first, $page).'</div>' : '')
@@ -723,7 +736,7 @@ class Documents
                 'text' => '<div class="el" style="'.$css.self::boxCss($st, $border).'">'.self::lines(self::fill($e['text'], $record, $page)).'</div>',
                 'field' => '<div class="el" style="'.$css.self::boxCss($st, $border).'">'
                     .($e['label'] !== '' ? '<span style="color: #667085; font-weight: normal">'.e($e['label']).' </span>' : '')
-                    .self::lines(self::value($record, $e['field'], $e['format'], $page)).'</div>',
+                    .(isset($record['html'][$e['field']]) ? '<div class="rich">'.$record['html'][$e['field']].'</div>' : self::lines(self::value($record, $e['field'], $e['format'], $page))).'</div>',
                 'line' => '<div class="el" style="left: '.$e['x'].'mm; top: '.$e['y'].'mm; '.($e['h'] > $e['w']
                     ? 'height: '.$e['h'].'mm; width: 0; border-left: '.($border ?? "0.5pt solid {$st['border_color']}").';'
                     : 'width: '.$e['w'].'mm; height: 0; border-top: '.($border ?? "0.5pt solid {$st['border_color']}").';').'"></div>',
@@ -806,10 +819,14 @@ class Documents
 
     private static function textSection(array $s, array $record, array $page): string
     {
-        $paragraphs = preg_split('/\n\s*\n/', self::fill($s['text'], $record, $page));
+        $paragraphs = preg_split('/\n\s*\n/', $s['text']);
+        // A paragraph that is one text editor field keeps its formatting.
+        $html = array_map(fn ($p) => $record['html'][trim($p, "{} \n")] ?? null, array_filter($paragraphs, fn ($p) => preg_match('/^\s*\{\w+\}\s*$/', $p)));
 
         return '<div class="text-section" style="margin-top: '.$s['space_before'].'mm; text-align: '.$s['align'].';'.($s['font_size'] ? " font-size: {$s['font_size']}pt;" : '').'">'
-            .implode('', array_map(fn ($p) => '<p>'.self::lines($p).'</p>', $paragraphs)).'</div>';
+            .implode('', array_map(fn ($p, $i) => isset($html[$i])
+                ? '<div class="rich">'.$html[$i].'</div>'
+                : implode('', array_map(fn ($line) => '<p>'.self::lines($line).'</p>', preg_split('/\n\s*\n/', self::fill($p, $record, $page)))), $paragraphs, array_keys($paragraphs))).'</div>';
     }
 
     private static function image(Meta $meta, string $src, float $w, float $h): string
