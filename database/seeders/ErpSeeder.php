@@ -15,11 +15,12 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Selling, Buying, Stock, Accounts, Manufacturing, Projects and Setup, working the way ERPNext's do, built from model metas only (needs PostgreSQL):
+ * CRM, Selling, Buying, Stock, Accounts, Assets, Manufacturing, Projects, Support and Setup, working the way ERPNext's do, built from model metas only (needs PostgreSQL):
  *
- *   Quotation -> Sales order -> Delivery note -> Sales invoice -> Payment
+ *   Lead -> Customer, Opportunity -> Quotation -> Sales order -> Delivery note -> Sales invoice -> Payment
  *   Material request -> Request for quotation -> Supplier quotation -> Purchase order -> Purchase receipt -> Purchase invoice -> Payment
  *   Bill of materials -> Work order -> Stock entry (manufacture), Job card
+ *   Purchase invoice -> Asset -> Depreciation (monthly), Movement, Disposal -> Sales invoice
  *   Project -> Task, Timesheet -> Sales invoice
  *   Stock entry (receipt, issue, transfer), Stock count, Journal entry
  *
@@ -47,7 +48,7 @@ use Illuminate\Support\Facades\DB;
 class ErpSeeder extends Seeder
 {
     /** What an account can be used for; posting finds its accounts by these (glAccount). */
-    private const ACCOUNT_TYPES = ['Receivable', 'Payable', 'Bank', 'Cash', 'Stock', 'Stock received but not billed', 'Tax', 'Sales', 'Purchases', 'Cost of goods sold', 'Stock adjustment', 'Production cost', 'Opening'];
+    private const ACCOUNT_TYPES = ['Receivable', 'Payable', 'Bank', 'Cash', 'Stock', 'Stock received but not billed', 'Tax', 'Sales', 'Purchases', 'Cost of goods sold', 'Stock adjustment', 'Production cost', 'Opening', 'Fixed asset', 'Accumulated depreciation', 'Depreciation', 'Asset purchases', 'Asset disposal'];
 
     /** The accounts a new chart starts with: number, name, kind, and what it is used for (false: a group). */
     private const CHART = [
@@ -55,16 +56,16 @@ class ErpSeeder extends Seeder
         ['1100', 'Money', 'Asset', false], ['1110', 'Cash on hand', 'Asset', 'Cash'], ['1120', 'Bank account', 'Asset', 'Bank'],
         ['1200', 'Receivables', 'Asset', false], ['1210', 'Owed by customers', 'Asset', 'Receivable'],
         ['1300', 'Inventory', 'Asset', false], ['1310', 'Goods in warehouses', 'Asset', 'Stock'],
-        ['1500', 'Fixed assets', 'Asset', false], ['1510', 'Equipment', 'Asset', null], ['1520', 'Depreciation so far', 'Asset', null],
+        ['1500', 'Fixed assets', 'Asset', false], ['1510', 'Equipment', 'Asset', 'Fixed asset'], ['1520', 'Depreciation so far', 'Asset', 'Accumulated depreciation'], ['1590', 'Assets bought, not registered', 'Asset', 'Asset purchases'],
         ['2000', 'Liabilities', 'Liability', false],
         ['2100', 'Payables', 'Liability', false], ['2110', 'Owed to suppliers', 'Liability', 'Payable'], ['2120', 'Received, not billed', 'Liability', 'Stock received but not billed'],
         ['2200', 'Taxes', 'Liability', false], ['2210', 'VAT', 'Liability', 'Tax'],
         ['2300', 'Loans', 'Liability', null], ['2400', 'Salaries to pay', 'Liability', null],
         ['3000', 'Equity', 'Equity', false], ['3100', 'Capital', 'Equity', null], ['3200', 'Retained earnings', 'Equity', null], ['3300', 'Opening balances', 'Equity', 'Opening'],
-        ['4000', 'Income', 'Income', false], ['4100', 'Sales income', 'Income', 'Sales'], ['4200', 'Service income', 'Income', null], ['4900', 'Other income', 'Income', null],
+        ['4000', 'Income', 'Income', false], ['4100', 'Sales income', 'Income', 'Sales'], ['4200', 'Service income', 'Income', null], ['4800', 'Gain or loss on assets', 'Income', 'Asset disposal'], ['4900', 'Other income', 'Income', null],
         ['5000', 'Direct costs', 'Expense', false], ['5100', 'Cost of goods sold', 'Expense', 'Cost of goods sold'], ['5200', 'Stock differences', 'Expense', 'Stock adjustment'], ['5300', 'Production costs put into goods', 'Expense', 'Production cost'],
         ['6000', 'Running costs', 'Expense', false], ['6100', 'Purchases and services', 'Expense', 'Purchases'], ['6200', 'Salaries', 'Expense', null], ['6300', 'Rent', 'Expense', null], ['6400', 'Utilities', 'Expense', null],
-        ['6500', 'Marketing', 'Expense', null], ['6600', 'Travel', 'Expense', null], ['6700', 'Depreciation', 'Expense', null], ['6800', 'Bank charges', 'Expense', null], ['6900', 'Other costs', 'Expense', null],
+        ['6500', 'Marketing', 'Expense', null], ['6600', 'Travel', 'Expense', null], ['6700', 'Depreciation', 'Expense', 'Depreciation'], ['6800', 'Bank charges', 'Expense', null], ['6900', 'Other costs', 'Expense', null],
     ];
 
     /** @var array<string, int> */
@@ -85,12 +86,15 @@ class ErpSeeder extends Seeder
         $this->accounts();
         $this->projects();
         $this->stock();
+        $this->crm();
         $this->selling();
         $this->buying();
         $this->manufacturing();
         $this->stockDocuments();
         $this->timesheets();
+        $this->assets();
         $this->invoices();
+        $this->support();
 
         DB::transaction(function () {
             $this->checks();
@@ -144,15 +148,17 @@ class ErpSeeder extends Seeder
             ['item_group_id', 'Group', 'integer', $this->lookup('erp_item_groups', true)],
             ['brand_id', 'Brand', 'integer', $this->lookup('erp_brands')],
             ['uom_id', 'Unit', 'integer', ['is_required' => true] + $this->lookup('erp_uoms')],
-            ['is_stock_item', 'Kept in stock', 'boolean', ['default_value' => '1', 'description' => 'Off for services: they are sold and bought without a stock balance.']],
+            ['is_stock_item', 'Kept in stock', 'boolean', ['default_value' => '1', 'json_config' => ['rules' => [['type' => 'set', 'when' => [['field' => 'is_fixed_asset', 'op' => '=', 'value' => 'true']], 'value' => 'false']]], 'description' => 'Off for services: they are sold and bought without a stock balance.']],
+            ['is_fixed_asset', 'Fixed asset', 'boolean', ['default_value' => '0', 'description' => 'Bought to be used, not sold. Register what you buy in Assets, from its purchase invoice.']],
             ['selling_price', 'Selling price', 'decimal', ['render_type' => 'money', 'min_value' => '0']],
             ['buying_price', 'Buying price', 'decimal', ['render_type' => 'money', 'min_value' => '0']],
             ['reorder_level', 'Reorder level', 'decimal', ['min_value' => '0', 'description' => 'The item is listed in Items to reorder when a warehouse is expected to hold less than this.']],
             ['reorder_qty', 'Reorder quantity', 'decimal', ['min_value' => '0']],
             ['description', 'Description', 'text', ['render_type' => 'textarea']],
         ]);
+        $this->meta('erp_leads', 'Leads', 'model');
         $this->model('erp_customers', 'Customers', 'Who we sell to.', [
-            $name,
+            $name, $this->link('lead_id', 'Lead', 'erp_leads'),
             ['customer_type', 'Type', 'string', ['is_required' => true] + $this->choice(['Company', 'Individual'], 'Company')],
             ['customer_group_id', 'Group', 'integer', $this->lookup('erp_customer_groups', true)],
             ['territory_id', 'Territory', 'integer', $this->lookup('erp_territories', true)],
@@ -273,13 +279,239 @@ class ErpSeeder extends Seeder
         ], buttons: false);
     }
 
+    /** Who may become a customer, and what they may buy. */
+    private function crm(): void
+    {
+        $name = ['name', 'Name', 'string', ['is_required' => true, 'is_unique' => true, 'is_label' => true, 'is_criteria' => true]];
+        $from = [['source_id', 'Source', 'integer', ['group_type' => 'first']], ['campaign_id', 'Campaign', 'integer', ['group_type' => 'first']]];
+        $person = ['sales_person_id', 'Sales person', 'integer', ['group_type' => 'first'] + $this->lookup('erp_sales_persons', true)];
+        $calendar = fn (string $start, string $title, ?string $end = null) => ['json_config' => ['views' => ['calendar'], 'view_calendar' => array_filter(['start_field' => $start, 'end_field' => $end, 'title_field' => $title])]];
+
+        $this->model('erp_lead_sources', 'Lead sources', 'Where leads come from.', [$name]);
+        $this->model('erp_campaigns', 'Campaigns', 'What we do to find customers.', [$name, ['start_date', 'Starts', 'date'], ['end_date', 'Ends', 'date'], ['cost', 'Cost', 'decimal', ['render_type' => 'money', 'min_value' => '0']], ['description', 'Description', 'text', ['render_type' => 'textarea']]]);
+        $this->model('erp_sales_stages', 'Sales stages', 'How far a sale is, and how likely.', [$name, ['probability', 'Probability %', 'decimal', ['is_required' => true, 'min_value' => '0', 'max_value' => '100']]]);
+        $this->model('erp_lost_reasons', 'Lost reasons', 'Why sales are lost.', [$name]);
+        $from[0][3] += $this->lookup('erp_lead_sources', true);
+        $from[1][3] += $this->lookup('erp_campaigns', true);
+
+        $this->model('erp_crm_notes', 'Contact log', 'What was said to a lead, on an opportunity or an issue.', [
+            ['noted_on', 'Date', 'date', ['is_required' => true, 'default_value' => '{today}']],
+            ['kind', 'Kind', 'string', $this->choice(['Call', 'Meeting', 'Email', 'Note'], 'Call')],
+            ['note', 'Note', 'string', ['is_required' => true, 'is_label' => true]],
+        ]);
+        $log = $this->contactLog();
+
+        $this->model('erp_leads', 'Leads', 'People and companies who may buy.', [
+            ['name', 'Name', 'string', ['is_required' => true, 'is_label' => true, 'is_criteria' => true]],
+            ['company_name', 'Company', 'string', ['is_criteria' => true]], ['job_title', 'Job title', 'string'],
+            ['status', 'Status', 'string', ['is_required' => true, 'is_criteria' => true] + $this->choice(['New', 'Contacted', 'Interested', 'Opportunity', 'Converted', 'Do not contact'], 'New')],
+            ['email', 'Email', 'string', ['is_criteria' => true]], ['phone', 'Phone', 'string', ['is_criteria' => true]], ['address', 'Address', 'text', ['render_type' => 'textarea']],
+            ['territory_id', 'Territory', 'integer', $this->lookup('erp_territories', true)],
+            ...$from, $person,
+            ['next_contact', 'Next contact', 'date'],
+            ['customer_id', 'Customer', 'integer', ['json_config' => ['rules' => [['type' => 'disable']]], 'description' => 'Filled in when the lead is made a customer.'] + $this->lookup('erp_customers')],
+            $log,
+        ], $calendar('next_contact', 'name'));
+
+        $this->model('erp_opportunity_lines', 'Opportunities: lines', 'The lines of Opportunities.', $this->priced('selling_price'));
+        $lost = [['field' => 'status', 'op' => '=', 'value' => 'Lost']];
+        $this->model('erp_opportunities', 'Opportunities', 'Sales that may happen.', [
+            ['doc_no', 'Number', 'string', ['is_unique' => true, 'is_label' => true, 'is_criteria' => true, 'json_config' => ['autonumber' => ['format' => 'OPP-{yyyy}-{seq:5}']]]],
+            ['posting_date', 'Date', 'date', ['is_required' => true, 'default_value' => '{today}']],
+            ['title', 'About', 'string', ['is_required' => true, 'is_criteria' => true]],
+            ['lead_id', 'Lead', 'integer', ['group_type' => 'first'] + $this->lookup('erp_leads', true)],
+            ['customer_id', 'Customer', 'integer', ['group_type' => 'first', 'json_config' => ['rules' => [['type' => 'require', 'when' => [['field' => 'lead_id', 'op' => 'empty']]], ['type' => 'set', 'when' => [['field' => 'lead_id', 'op' => 'not_empty']], 'value' => '{lead_id.customer_id}']]]] + $this->lookup('erp_customers', true)],
+            ['status', 'Status', 'string', ['is_required' => true, 'is_criteria' => true, 'description' => 'Submitting a quotation or a sales order made from it moves this on.'] + $this->choice(['Open', 'Quotation', 'Converted', 'Lost', 'Closed'], 'Open')],
+            ['lost_reason_id', 'Lost because', 'integer', ['json_config' => ['rules' => [['type' => 'show', 'when' => $lost], ['type' => 'require', 'when' => $lost]]]] + $this->lookup('erp_lost_reasons')],
+            ['stage_id', 'Stage', 'integer', $this->lookup('erp_sales_stages', true)],
+            ['probability', 'Probability %', 'decimal', ['min_value' => '0', 'max_value' => '100', 'json_config' => ['rules' => [['type' => 'set', 'value' => '{stage_id.probability}']]]]],
+            ['closing_date', 'Expected on', 'date'],
+            ...$from, $person,
+            ['next_contact', 'Next contact', 'date'],
+            ['estimate', 'Estimated amount', 'decimal', ['render_type' => 'money', 'min_value' => '0', 'description' => 'Fill this in, or leave it empty and add lines.']],
+            ['total', 'Amount', 'decimal', ['render_type' => 'money', 'expression_string' => 'if(estimate > 0, estimate, round(sum(lines.amount), 2))']],
+            ['weighted', 'Likely amount', 'decimal', ['render_type' => 'money', 'expression_string' => 'round(total * probability / 100, 2)', 'description' => 'The amount times its probability.']],
+            ['lines', 'Lines', 'detail', ['ref_meta_id' => $this->metas['erp_opportunity_lines']->id, 'json_config' => ['rules' => [['type' => 'hide', 'when' => [['field' => 'estimate', 'op' => 'not_empty']]]]]]],
+            $log,
+        ], $calendar('next_contact', 'title'));
+
+        $this->model('erp_appointments', 'Appointments', 'Meetings with leads and customers.', [
+            ['subject', 'Subject', 'string', ['is_required' => true, 'is_label' => true, 'is_criteria' => true]],
+            ['starts_at', 'Starts', 'datetime', ['is_required' => true]], ['ends_at', 'Ends', 'datetime'],
+            ['status', 'Status', 'string', ['is_criteria' => true] + $this->choice(['Open', 'Done', 'Cancelled'], 'Open')],
+            ['lead_id', 'Lead', 'integer', ['group_type' => 'first'] + $this->lookup('erp_leads', true)], ['customer_id', 'Customer', 'integer', ['group_type' => 'first'] + $this->lookup('erp_customers', true)],
+            $person, ['place', 'Place', 'string'], ['remarks', 'Remarks', 'text', ['render_type' => 'textarea']],
+        ], $calendar('starts_at', 'subject', 'ends_at'));
+        $this->model('erp_contract_lines', 'Contracts: conditions', 'What a contract asks for.', [['requirement', 'Condition', 'string', ['is_required' => true, 'is_label' => true]], ['due_date', 'Due', 'date'], ['is_done', 'Done', 'boolean', ['default_value' => '0']]]);
+        $this->model('erp_contracts', 'Contracts', 'Agreements with customers and suppliers.', [
+            ['doc_no', 'Number', 'string', ['is_unique' => true, 'is_label' => true, 'is_criteria' => true, 'json_config' => ['autonumber' => ['format' => 'CON-{yyyy}-{seq:5}']]]],
+            ['title', 'About', 'string', ['is_required' => true, 'is_criteria' => true]],
+            ['customer_id', 'Customer', 'integer', $this->lookup('erp_customers', true)], ['supplier_id', 'Supplier', 'integer', $this->lookup('erp_suppliers', true)],
+            ['start_date', 'Starts', 'date', ['is_required' => true]], ['end_date', 'Ends', 'date'],
+            ['amount', 'Amount', 'decimal', ['render_type' => 'money', 'min_value' => '0']],
+            ['signed_on', 'Signed on', 'date', ['description' => 'Empty: not signed yet.']], ['signed_by', 'Signed by', 'string'],
+            ...$this->terms(),
+            ['lines', 'Conditions', 'detail', ['ref_meta_id' => $this->metas['erp_contract_lines']->id]],
+        ], $calendar('end_date', 'title'));
+    }
+
+    private function contactLog(): array
+    {
+        return ['notes', 'Contact log', 'detail', ['ref_meta_id' => $this->metas['erp_crm_notes']->id] + $this->onceSaved()];
+    }
+
+    /** Lines nobody has to fill in: hidden on a new record, whose empty first line would have to be removed to save it. */
+    private function onceSaved(): array
+    {
+        return ['json_config' => ['rules' => [['type' => 'show', 'when' => [['field' => 'id', 'op' => 'not_empty']]]]]];
+    }
+
+    /** An amount only posting works out; no formula, as a form works those out again when it opens. */
+    private function posted(): array
+    {
+        return ['render_type' => 'money', 'expression_string' => null, 'json_config' => ['rules' => [['type' => 'disable']]]];
+    }
+
+    /** Things bought to be used: what they cost, what is left of it, where they are. */
+    private function assets(): void
+    {
+        $name = ['name', 'Name', 'string', ['is_required' => true, 'is_unique' => true, 'is_label' => true, 'is_criteria' => true]];
+        $lasting = fn () => [
+            ['method', 'Depreciation', 'string', ['is_required' => true] + $this->choice(['Straight line', 'Declining balance'], 'Straight line')],
+            ['months', 'Life in months', 'integer', ['min_value' => '0', 'description' => 'Empty or 0: it loses no value, like land.']],
+        ];
+        $asset = fn (array $more = []) => ['asset_id', 'Asset', 'integer', ['is_required' => true, 'is_label' => true, 'json_config' => ['rules' => [['type' => 'filter', 'field' => 'docstatus', 'value' => '1']]]] + $more + $this->lookup('erp_assets')];
+        $moved = [['employee_id', 'Used by', 'integer', $this->lookup('erp_employees', true)]];
+
+        // Its lines are made with it, after the assets.
+        $this->meta('erp_purchase_invoice_lines', 'Purchase invoices: lines', 'model');
+        $this->meta('erp_asset_locations', 'Asset locations', 'model');
+        $this->model('erp_asset_locations', 'Asset locations', 'Where assets are, one place inside another.', [$name, ['parent_id', 'Under', 'integer', ['is_parent' => true] + $this->lookup('erp_asset_locations')]]);
+        $this->model('erp_asset_categories', 'Asset categories', 'Kinds of assets, how fast they lose value and where that is posted.', [
+            $name, ...$lasting(),
+            ['asset_account_id', 'Asset account', 'integer', ['description' => 'Empty: the account used for Fixed asset.'] + $this->account()],
+            ['depreciated_account_id', 'Accumulated depreciation account', 'integer', ['description' => 'Empty: the account used for Accumulated depreciation.'] + $this->account()],
+            ['expense_account_id', 'Depreciation account', 'integer', ['description' => 'Empty: the account used for Depreciation.'] + $this->account()],
+        ]);
+
+        $lasts = $lasting();
+        $lasts[0][3]['json_config']['rules'] = [['type' => 'set', 'value' => '{category_id.method}']];
+        $lasts[1][3]['json_config'] = ['rules' => [['type' => 'set', 'value' => '{category_id.months}']]];
+        $existing = ['json_config' => ['rules' => [['type' => 'show', 'when' => [['field' => 'is_existing', 'op' => '=', 'value' => 'true']]]]]];
+        $this->document('erp_assets', 'Assets', 'AST', 'Things we use, their cost and what is left of it. Submitting one plans its depreciation.', [
+            ['name', 'Name', 'string', ['is_required' => true, 'is_criteria' => true, 'group_type' => 'first']],
+            ['category_id', 'Category', 'integer', ['is_required' => true] + $this->lookup('erp_asset_categories', true)],
+            ['asset_item_id', 'Item', 'integer', ['group_type' => 'first', 'json_config' => ['rules' => [['type' => 'filter', 'field' => 'is_fixed_asset', 'value' => 'true']]]] + $this->lookup('erp_items')],
+            ['serial_no', 'Serial number', 'string', ['is_criteria' => true]],
+            ['supplier_id', 'Supplier', 'integer', ['group_type' => 'first'] + $this->lookup('erp_suppliers')],
+            ['location_id', 'Location', 'integer', $this->lookup('erp_asset_locations', true)], ...$moved,
+            ['cost_center_id', 'Cost center', 'integer', ['group_type' => 'first'] + $this->lookup('erp_cost_centers')],
+            ['cost', 'Cost', 'decimal', ['is_required' => true, 'render_type' => 'money', 'min_value' => '0', 'group_type' => 'first']],
+            ['available_from', 'In use from', 'date', ['is_required' => true, 'default_value' => '{today}', 'group_type' => 'first', 'description' => 'It loses value from the end of this month.']],
+            ...$lasts,
+            ['salvage', 'Value at the end', 'decimal', ['render_type' => 'money', 'min_value' => '0', 'description' => 'What it can still be sold for after its life.']],
+            ['is_existing', 'Owned before', 'boolean', ['default_value' => '0', 'description' => 'On for assets from before these accounts: they are posted against the opening balances.']],
+            ['opening_depreciation', 'Depreciated before', 'decimal', ['render_type' => 'money', 'min_value' => '0'] + $existing],
+            ['opening_months', 'Months depreciated before', 'integer', ['min_value' => '0'] + $existing],
+            ['depreciated', 'Depreciated', 'decimal', $this->posted()],
+            ['book_value', 'Value now', 'decimal', $this->posted()],
+            $this->state(['Draft', 'In use', 'Partly depreciated', 'Fully depreciated', 'Sold', 'Scrapped', 'Cancelled']),
+            $this->link('purchase_line_id', 'Purchase invoice line', 'erp_purchase_invoice_lines'),
+        ], [
+            ['due_date', 'Date', 'date', ['is_required' => true]], ['amount', 'Amount', 'decimal', ['is_required' => true, 'render_type' => 'money', 'min_value' => '0']],
+            ['is_booked', 'Posted', 'boolean', ['json_config' => ['rules' => [['type' => 'disable']]]]],
+        ], line: ['label_name' => 'Depreciation plan', 'description' => 'Empty: worked out when submitted.'] + $this->onceSaved());
+
+        $this->document('erp_depreciations', 'Depreciation', 'DEP', 'Posts what assets lost in value up to its date. Make one each month, dated its last day.', [
+            ['total', 'Total', 'decimal', ['render_type' => 'money', 'expression_string' => 'round(sum(lines.amount), 2)']],
+        ], [$asset(), ['due_date', 'For', 'date'], ['amount', 'Amount', 'decimal', ['render_type' => 'money']], $this->link('plan_line_id', 'Plan line', 'erp_asset_lines')],
+            line: ['label_name' => 'Assets', 'description' => 'Filled in when submitted.'] + $this->onceSaved());
+        $this->document('erp_asset_movements', 'Asset movements', 'AMV', 'Moves assets to another place or person.', [
+            ['remarks', 'Remarks', 'text', ['render_type' => 'textarea']],
+        ], [$asset(), ['to_location_id', 'To location', 'integer', ['description' => 'Empty: it stays where it is.'] + $this->lookup('erp_asset_locations')], ['to_employee_id', 'To person', 'integer', ['description' => 'Empty: it stays with who has it.'] + $this->lookup('erp_employees')],
+            $this->done('from_location_id', 'From location', 'erp_asset_locations'), $this->done('from_employee_id', 'From person', 'erp_employees'),
+            ['moved_no', 'Move', 'integer', ['json_config' => ['rules' => [['type' => 'hide']]]]]], line: ['label_name' => 'Assets']);
+        $this->document('erp_asset_disposals', 'Asset disposals', 'ADS', 'Takes assets sold or thrown away off the books. Invoice a sold one with its Sales invoice button.', [
+            ['kind', 'Kind', 'string', ['is_required' => true, 'is_criteria' => true] + $this->choice(['Sold', 'Scrapped'], 'Sold')],
+            ['remarks', 'Remarks', 'text', ['render_type' => 'textarea']],
+        ], [$asset(), ['value', 'Value then', 'decimal', ['render_type' => 'money', 'json_config' => ['rules' => [['type' => 'set', 'value' => '{asset_id.book_value}'], ['type' => 'disable']]]]]], line: ['label_name' => 'Assets']);
+
+        $this->model('erp_asset_repairs', 'Asset repairs', 'What broke and what was done.', [
+            ['doc_no', 'Number', 'string', ['is_unique' => true, 'is_label' => true, 'is_criteria' => true, 'json_config' => ['autonumber' => ['format' => 'REP-{yyyy}-{seq:5}']]]],
+            $asset(['is_criteria' => true]), ['status', 'Status', 'string', ['is_required' => true, 'is_criteria' => true] + $this->choice(['Pending', 'Completed', 'Cancelled'], 'Pending')],
+            ['failed_on', 'Broke on', 'date', ['is_required' => true, 'default_value' => '{today}']], ['repaired_on', 'Repaired on', 'date'],
+            ['supplier_id', 'Repaired by', 'integer', $this->lookup('erp_suppliers')], ['cost', 'Cost', 'decimal', ['render_type' => 'money', 'min_value' => '0', 'description' => 'To follow it only: the bill is entered as a purchase invoice.']],
+            ['problem', 'Problem', 'text', ['is_required' => true, 'render_type' => 'textarea']], ['work_done', 'Work done', 'text', ['render_type' => 'textarea']],
+        ]);
+        $this->model('erp_asset_maintenance', 'Asset maintenance', 'Work an asset needs again and again.', [
+            ['name', 'Task', 'string', ['is_required' => true, 'is_label' => true, 'is_criteria' => true]], $asset(['is_criteria' => true, 'is_label' => false]),
+            ['employee_id', 'Done by', 'integer', $this->lookup('erp_employees', true)],
+            ['every_days', 'Every (days)', 'integer', ['is_required' => true, 'min_value' => '1', 'default_value' => '30']],
+            ['last_done', 'Last done', 'date', ['is_required' => true, 'default_value' => '{today}', 'description' => 'Change it each time the work is done.']],
+            ['next_due', 'Next due', 'date', ['expression_string' => 'adddays(last_done, every_days)']],
+            ['description', 'Description', 'text', ['render_type' => 'textarea']],
+        ], ['json_config' => ['views' => ['calendar'], 'view_calendar' => ['start_field' => 'next_due', 'title_field' => 'name']]]);
+    }
+
+    private function support(): void
+    {
+        $name = ['name', 'Name', 'string', ['is_required' => true, 'is_unique' => true, 'is_label' => true, 'is_criteria' => true]];
+        $priority = ['priority', 'Priority', 'string', ['is_required' => true, 'is_criteria' => true] + $this->choice(['Low', 'Medium', 'High', 'Urgent'], 'Medium')];
+        $worked = ['json_config' => ['rules' => [['type' => 'disable']]]];
+
+        $this->model('erp_issue_types', 'Issue types', null, [$name]);
+        $this->model('erp_service_level_lines', 'Service levels: times', 'How fast each priority is answered.', [$priority,
+            ['response_hours', 'Answer within (hours)', 'decimal', ['is_required' => true, 'min_value' => '0']], ['resolve_hours', 'Solve within (hours)', 'decimal', ['is_required' => true, 'min_value' => '0']]]);
+        $this->model('erp_service_levels', 'Service levels', "How fast we promise to answer. An issue takes its customer's, then its customer group's, then the one for everyone.", [
+            $name, ['customer_id', 'Customer', 'integer', $this->lookup('erp_customers', true)], ['customer_group_id', 'Customer group', 'integer', $this->lookup('erp_customer_groups', true)],
+            ['is_active', 'In use', 'boolean', ['default_value' => '1']],
+            ['lines', 'Times', 'detail', ['ref_meta_id' => $this->metas['erp_service_level_lines']->id]],
+        ]);
+        // Its moves note when it was answered and solved, so these can be made at any time; a closed one is locked.
+        $workflow = $this->meta('erp_issues_flow', 'Issues: workflow', 'workflow', ['table_name' => 'erp_issues', 'description' => 'How far an issue is. Moving it notes when it was answered and solved.']);
+        $statuses = [];
+        foreach (['open' => ['Open', 'gray'], 'replied' => ['Replied', 'blue'], 'on_hold' => ['On hold', 'amber'], 'resolved' => ['Resolved', 'green'], 'closed' => ['Closed', 'gray']] as $code => [$label, $color]) {
+            $statuses[$code] = WfmStatus::updateOrCreate(['workflow_meta_id' => $workflow->id, 'code' => $code], ['name' => $label, 'color' => $color, 'is_locked' => $code === 'closed'])->id;
+        }
+        foreach (['' => null] + $statuses as $from => $fromId) {
+            foreach ($statuses as $to => $toId) {
+                if ($to !== $from && ! ($from === '' && $to === 'open') && ! ($from === 'closed' && $to !== 'open')) {
+                    WfmTransition::updateOrCreate(['workflow_meta_id' => $workflow->id, 'prev_status_id' => $fromId, 'next_status_id' => $toId], ['is_transition' => true]);
+                }
+            }
+        }
+        $this->model('erp_issues', 'Issues', 'What customers ask or complain about.', [
+            ['doc_no', 'Number', 'string', ['is_unique' => true, 'is_criteria' => true, 'json_config' => ['autonumber' => ['format' => 'ISS-{yyyy}-{seq:5}']]]],
+            ['subject', 'Subject', 'string', ['is_required' => true, 'is_label' => true, 'is_criteria' => true]],
+            ['customer_id', 'Customer', 'integer', $this->lookup('erp_customers', true)], ['contact', 'Contact', 'string', ['description' => 'Who asked: a name, email or phone.']],
+            ['issue_type_id', 'Type', 'integer', $this->lookup('erp_issue_types', true)], $priority,
+            ['status', 'Status', 'string', ['is_criteria' => true, 'render_type' => 'status', 'default_value' => 'Open', 'json_config' => ['options' => ['Open', 'Replied', 'On hold', 'Resolved', 'Closed'], 'rules' => [['type' => 'hide']]]]],
+            ['employee_id', 'Assigned to', 'integer', $this->lookup('erp_employees', true)], $this->project(),
+            ['description', 'Description', 'text', ['render_type' => 'textarea']], ['resolution', 'Resolution', 'text', ['render_type' => 'textarea']],
+            ['opened_at', 'Opened', 'datetime', $worked], ['answer_by', 'Answer by', 'datetime', $worked], ['answered_at', 'Answered', 'datetime', $worked],
+            ['solve_by', 'Solve by', 'datetime', $worked], ['solved_at', 'Solved', 'datetime', $worked],
+            $this->contactLog(),
+        ], ['ref_meta_id' => $workflow->id]);
+        $this->model('erp_warranty_claims', 'Warranty claims', 'Sold items that came back broken.', [
+            ['doc_no', 'Number', 'string', ['is_unique' => true, 'is_label' => true, 'is_criteria' => true, 'json_config' => ['autonumber' => ['format' => 'WAR-{yyyy}-{seq:5}']]]],
+            ['claimed_on', 'Date', 'date', ['is_required' => true, 'default_value' => '{today}']],
+            ['customer_id', 'Customer', 'integer', ['is_required' => true] + $this->lookup('erp_customers', true)], ['item_id', 'Item', 'integer', ['is_required' => true] + $this->lookup('erp_items', true)],
+            ['serial_no', 'Serial number', 'string', ['is_criteria' => true]],
+            ['delivery_note_id', 'Delivery note', 'integer', ['json_config' => ['rules' => [['type' => 'filter', 'field' => 'customer_id', 'value' => '{customer_id}']]]] + $this->lookup('erp_delivery_notes')],
+            ['warranty', 'Warranty', 'string', $this->choice(['Under warranty', 'Out of warranty'], 'Under warranty')],
+            ['status', 'Status', 'string', ['is_required' => true, 'is_criteria' => true] + $this->choice(['Open', 'In progress', 'Closed', 'Cancelled'], 'Open')],
+            ['employee_id', 'Assigned to', 'integer', $this->lookup('erp_employees', true)],
+            ['complaint', 'Complaint', 'text', ['is_required' => true, 'render_type' => 'textarea']], ['resolution', 'Resolution', 'text', ['render_type' => 'textarea']], ['closed_on', 'Closed on', 'date'],
+        ]);
+    }
+
     private function selling(): void
     {
         $customer = ['customer_id', 'Customer', 'integer', ['is_required' => true, 'group_type' => 'first'] + $this->lookup('erp_customers', true)];
         $sold = [['sales_person_id', 'Sales person', 'integer', ['group_type' => 'first', 'json_config' => ['rules' => [['type' => 'set', 'value' => '{customer_id.sales_person_id}']]]] + $this->lookup('erp_sales_persons', true)], $this->project()];
 
         $this->document('erp_quotations', 'Quotations', 'QTN', 'Prices offered to a customer.', [
-            $customer, ['valid_till', 'Valid till', 'date'], ...$this->totals(), ...$this->terms(), $this->state(['Draft', 'Open', 'Ordered', 'Lost', 'Cancelled']),
+            $customer, ['opportunity_id', 'Opportunity', 'integer', ['group_type' => 'first'] + $this->lookup('erp_opportunities')], ['valid_till', 'Valid till', 'date'], ...$this->totals(), ...$this->terms(), $this->state(['Draft', 'Open', 'Ordered', 'Lost', 'Cancelled']),
         ], $this->priced('selling_price'), ['lost' => 'Lost']);
         $this->document('erp_sales_orders', 'Sales orders', 'SO', 'What customers ordered. Submitting one reserves its items.', [
             $customer, ['delivery_date', 'Delivery date', 'date'], $this->warehouse(), ...$sold, ...$this->totals(), ...$this->terms(), $this->progress('Delivered %'), $this->progress('Billed %', 'billed'),
@@ -409,9 +641,10 @@ class ErpSeeder extends Seeder
 
             return $field;
         };
+        $posted = $this->posted();
         $owed = [
-            ['paid', 'Paid', 'decimal', ['render_type' => 'money', 'expression_string' => '0']],
-            ['outstanding', 'Outstanding', 'decimal', ['render_type' => 'money', 'expression_string' => 'total']],
+            ['paid', 'Paid', 'decimal', $posted],
+            ['outstanding', 'Outstanding', 'decimal', $posted],
             ...$this->terms(), $this->state(['Draft', 'Unpaid', 'Partly paid', 'Paid', 'Cancelled']),
         ];
         $due = ['due_date', 'Due date', 'date', ['description' => "Empty: the invoice's date."]];
@@ -420,11 +653,11 @@ class ErpSeeder extends Seeder
             $needed($customer), $due,
             ['sales_person_id', 'Sales person', 'integer', ['group_type' => 'first', 'json_config' => ['rules' => [['type' => 'set', 'value' => '{customer_id.sales_person_id}']]]] + $this->lookup('erp_sales_persons', true)],
             $center, $this->project(), ...$this->totals(), ...$owed,
-        ], [...$this->priced('selling_price'), ['account_id', 'Income account', 'integer', ['description' => 'Empty: the account used for Sales.'] + $this->account()],
-            $this->link('order_line_id', 'Sales order line', 'erp_sales_order_lines'), $this->link('note_line_id', 'Delivery note line', 'erp_delivery_note_lines'), $this->link('timesheet_line_id', 'Timesheet line', 'erp_timesheet_lines')]);
+        ], [...$this->priced('selling_price'), ['account_id', 'Income account', 'integer', ['description' => 'Empty: the account used for Sales, for Asset disposal for fixed assets.'] + $this->account()],
+            $this->link('order_line_id', 'Sales order line', 'erp_sales_order_lines'), $this->link('note_line_id', 'Delivery note line', 'erp_delivery_note_lines'), $this->link('timesheet_line_id', 'Timesheet line', 'erp_timesheet_lines'), $this->link('disposal_line_id', 'Asset disposal line', 'erp_asset_disposal_lines')]);
         $this->document('erp_purchase_invoices', 'Purchase invoices', 'PINV', 'What we have to pay to suppliers.', [
             $needed($supplier), ['bill_no', "Supplier's invoice number", 'string', ['is_criteria' => true]], $due, $center, $this->project(), ...$this->totals(), ...$owed,
-        ], [...$this->priced('buying_price'), ['account_id', 'Expense account', 'integer', ['description' => 'Empty: Stock received but not billed for items kept in stock, the account used for Purchases for others.'] + $this->account()],
+        ], [...$this->priced('buying_price'), ['account_id', 'Expense account', 'integer', ['description' => 'Empty: Stock received but not billed for items kept in stock, the account used for Purchases for others, for Asset purchases for fixed assets.'] + $this->account()],
             $this->link('order_line_id', 'Purchase order line', 'erp_purchase_order_lines'), $this->link('receipt_line_id', 'Purchase receipt line', 'erp_purchase_receipt_lines')]);
 
         $is = fn (string $type) => [['field' => 'payment_type', 'op' => '=', 'value' => $type]];
@@ -518,7 +751,13 @@ class ErpSeeder extends Seeder
     /** A document's lines: erp_sales_orders has erp_sales_order_lines. */
     private function lines(string $document): string
     {
-        return ($document === 'erp_stock_entries' ? 'erp_stock_entry' : substr($document, 0, -1)).'_lines';
+        return $this->one($document).'_lines';
+    }
+
+    /** The code of one of these: erp_stock_entries is erp_stock_entry. */
+    private function one(string $code): string
+    {
+        return str_ends_with($code, 'ies') ? substr($code, 0, -3).'y' : substr($code, 0, -1);
     }
 
     private function item(string $qty = 'Quantity', string $default = '1'): array
@@ -593,9 +832,9 @@ class ErpSeeder extends Seeder
     }
 
     /** What later documents did of a line: worked out when they are posted. */
-    private function done(string $field, string $label): array
+    private function done(string $field, string $label, ?string $lookup = null): array
     {
-        return [$field, $label, 'decimal', ['json_config' => ['rules' => [['type' => 'disable']]]]];
+        return [$field, $label, $lookup ? 'integer' : 'decimal', ['json_config' => ['rules' => [['type' => 'disable']]]] + ($lookup ? $this->lookup($lookup) : [])];
     }
 
     /** The record of an earlier document a line was made from; the form carries it unseen. */
@@ -723,6 +962,33 @@ class ErpSeeder extends Seeder
             WHERE d.id = {$id} AND (w.docstatus <> 1 OR t.done > w.make_qty)
             SQL);
 
+        $this->check('erp_check_asset', 'Asset can lose value', <<<SQL
+            SELECT x.message FROM (SELECT CASE WHEN a.cost <= 0 THEN 'Fill in the cost.'
+                WHEN a.is_existing AND COALESCE(a.opening_depreciation, 0) > a.cost THEN 'It cannot have lost more than its cost.'
+                WHEN COALESCE(a.salvage, 0) > a.cost - CASE WHEN a.is_existing THEN COALESCE(a.opening_depreciation, 0) ELSE 0 END THEN 'The value at the end is more than its value now.'
+                WHEN a.is_existing AND a.months > 0 AND COALESCE(a.opening_months, 0) >= a.months AND a.cost > COALESCE(a.opening_depreciation, 0) + COALESCE(a.salvage, 0) THEN 'Its life is over by the months depreciated before, but it still has value to lose.'
+                WHEN (SELECT SUM(l.amount) FROM erp_asset_lines l WHERE l.src_record_id = a.id) > a.cost - CASE WHEN a.is_existing THEN COALESCE(a.opening_depreciation, 0) ELSE 0 END THEN 'The plan adds up to more than its value.'
+                WHEN (SELECT COUNT(*) FROM erp_assets n WHERE n.docstatus = 1 AND n.purchase_line_id = a.purchase_line_id) > (SELECT l.qty FROM erp_purchase_invoice_lines l WHERE l.id = a.purchase_line_id) THEN 'All of that purchase is registered already.' END AS message
+            FROM erp_assets a WHERE a.id = {$id}) x WHERE x.message IS NOT NULL
+            SQL);
+        $usable = "WHEN a.docstatus <> 1 THEN a.name || ' is not submitted.' WHEN (SELECT COUNT(*) FROM %s x WHERE x.src_record_id = l.src_record_id AND x.asset_id = l.asset_id) > 1 THEN a.name || ' is on it twice.'";
+        $this->check('erp_check_movement', 'Assets can be moved', 'SELECT x.message FROM (SELECT CASE '.sprintf($usable, 'erp_asset_movement_lines')." WHEN a.state IN ('Sold', 'Scrapped') THEN a.name || ' is no longer ours.'
+            WHEN l.to_location_id IS NULL AND l.to_employee_id IS NULL THEN 'Pick where ' || a.name || ' goes or who gets it.' END AS message
+            FROM erp_asset_movement_lines l JOIN erp_assets a ON a.id = l.asset_id WHERE l.src_record_id = {$id}) x WHERE x.message IS NOT NULL LIMIT 1");
+        // Cancelling puts an asset back where it was, so only its last move can be.
+        $this->check('erp_check_moved_on', 'Asset not moved since', <<<SQL
+            SELECT a.name AS asset FROM erp_asset_movement_lines l JOIN erp_assets a ON a.id = l.asset_id
+            WHERE l.src_record_id = {$id} AND EXISTS (SELECT 1 FROM erp_asset_movement_lines n JOIN erp_asset_movements m ON m.id = n.src_record_id WHERE m.docstatus = 1 AND n.asset_id = l.asset_id AND n.moved_no > l.moved_no) LIMIT 1
+            SQL);
+        $this->check('erp_check_disposal', 'Assets can be disposed of', 'SELECT x.message FROM (SELECT CASE '.sprintf($usable, 'erp_asset_disposal_lines')."
+            WHEN (SELECT COUNT(*) FROM erp_asset_disposal_lines n JOIN erp_asset_disposals m ON m.id = n.src_record_id WHERE m.docstatus = 1 AND n.asset_id = a.id) > 1 THEN a.name || ' is no longer ours.'
+            WHEN EXISTS (SELECT 1 FROM erp_asset_lines s WHERE s.src_record_id = a.id AND s.is_booked IS NOT TRUE AND s.due_date <= d.posting_date) THEN a.name || ' has depreciation to post up to this date. Submit that first.' END AS message
+            FROM erp_asset_disposal_lines l JOIN erp_asset_disposals d ON d.id = l.src_record_id JOIN erp_assets a ON a.id = l.asset_id WHERE d.id = {$id}) x WHERE x.message IS NOT NULL LIMIT 1");
+        $this->check('erp_check_disposal_billing', 'Asset sold once', <<<SQL
+            SELECT a.name AS asset FROM erp_sales_invoice_lines l JOIN erp_asset_disposal_lines s ON s.id = l.disposal_line_id JOIN erp_assets a ON a.id = s.asset_id
+            WHERE l.src_record_id = {$id} AND (SELECT COUNT(*) FROM erp_sales_invoice_lines n JOIN erp_sales_invoices m ON m.id = n.src_record_id WHERE m.docstatus = 1 AND n.disposal_line_id = l.disposal_line_id) > 1 LIMIT 1
+            SQL);
+
         // Each document that others are made from, with the submitted ones made from it.
         $used = collect([
             ['erp_quotations', 'erp_sales_orders', 'l.quotation_id = '.$id],
@@ -737,11 +1003,17 @@ class ErpSeeder extends Seeder
             ['erp_purchase_receipts', 'erp_purchase_invoices', "l.receipt_line_id IN (SELECT id FROM erp_purchase_receipt_lines WHERE src_record_id = {$id})"],
             ['erp_sales_invoices', 'erp_payments', 'l.sales_invoice_id = '.$id],
             ['erp_purchase_invoices', 'erp_payments', 'l.purchase_invoice_id = '.$id],
+            ['erp_assets', 'erp_depreciations', 'l.asset_id = '.$id],
+            ['erp_assets', 'erp_asset_movements', 'l.asset_id = '.$id],
+            ['erp_assets', 'erp_asset_disposals', 'l.asset_id = '.$id],
+            ['erp_depreciations', 'erp_asset_disposals', "l.asset_id IN (SELECT asset_id FROM erp_depreciation_lines WHERE src_record_id = {$id})"],
+            ['erp_asset_disposals', 'erp_sales_invoices', "l.disposal_line_id IN (SELECT id FROM erp_asset_disposal_lines WHERE src_record_id = {$id})"],
+            ['erp_purchase_invoices', 'erp_assets', "d.purchase_line_id IN (SELECT id FROM erp_purchase_invoice_lines WHERE src_record_id = {$id})"],
             ['erp_boms', 'erp_work_orders', 'd.bom_id = '.$id],
             ['erp_work_orders', 'erp_stock_entries', 'd.work_order_id = '.$id],
             ['erp_work_orders', 'erp_job_cards', 'd.work_order_id = '.$id],
             ['erp_material_requests', 'erp_purchase_orders', "l.request_line_id IN (SELECT id FROM erp_material_request_lines WHERE src_record_id = {$id})"],
-        ])->map(fn (array $u) => "SELECT d.doc_no FROM {$u[1]} d JOIN {$this->lines($u[1])} l ON l.src_record_id = d.id WHERE CAST(:type AS text) = '{$u[0]}' AND d.docstatus IN (1, 3) AND {$u[2]}");
+        ])->map(fn (array $u) => "SELECT d.doc_no FROM {$u[1]} d LEFT JOIN {$this->lines($u[1])} l ON l.src_record_id = d.id WHERE CAST(:type AS text) = '{$u[0]}' AND d.docstatus IN (1, 3) AND {$u[2]}");
         $this->check('erp_check_used', 'Used by a later document', "SELECT x.doc_no FROM (\n".$used->implode("\nUNION ALL\n")."\n) x LIMIT 1", ['id', 'type']);
 
         $empty = array_map(fn (string $doc) => "SELECT 1 AS empty WHERE CAST(:type AS text) = '{$doc}' AND NOT EXISTS (SELECT 1 FROM {$this->lines($doc)} WHERE src_record_id = {$id})", array_keys($this->statuses));
@@ -767,7 +1039,7 @@ class ErpSeeder extends Seeder
         $lineIds = fn (string $doc, string $field) => "SELECT l.{$field} FROM {$this->lines($doc)} l WHERE l.src_record_id = CAST(:id AS bigint)";
         $self = 'WHERE id = CAST(:id AS bigint)';
 
-        $this->post('erp_quotations', [$this->offerState('erp_quotations', 'erp_sales_orders', 'quotation_id', $self, 'Lost')], ['cancelled' => [['erp_check_used', $used]]]);
+        $this->post('erp_quotations', [$this->offerState('erp_quotations', 'erp_sales_orders', 'quotation_id', $self, 'Lost'), $this->opportunityState("WHERE id = (SELECT opportunity_id FROM erp_quotations {$self})")], ['cancelled' => [['erp_check_used', $used]]]);
         $this->post('erp_rfqs', []);
         $this->post('erp_supplier_quotations', [$this->offerState('erp_supplier_quotations', 'erp_purchase_orders', 'supplier_quotation_id', $self)], ['cancelled' => [['erp_check_used', $used]]]);
 
@@ -787,6 +1059,7 @@ class ErpSeeder extends Seeder
             $this->countDone('erp_sales_orders', 'billed_qty', 'erp_sales_invoices', 'order_line_id', "SELECT id FROM erp_sales_order_lines {$this->own()}"),
             $this->orderState('erp_sales_orders', 'delivered_qty', $states['erp_sales_orders'], $self, true),
             $this->offerState('erp_quotations', 'erp_sales_orders', 'quotation_id', "WHERE id IN ({$lineIds('erp_sales_orders', 'quotation_id')})", 'Lost'),
+            $this->opportunityState("WHERE id IN (SELECT q.opportunity_id FROM erp_quotations q WHERE q.id IN ({$lineIds('erp_sales_orders', 'quotation_id')}))"),
         ], ['submitted' => [$credit], 'cancelled' => [['erp_check_used', $used]]], bins: true);
         $this->post('erp_purchase_orders', [
             $this->countDone('erp_purchase_orders', 'received_qty', 'erp_purchase_receipts', 'order_line_id', "SELECT id FROM erp_purchase_order_lines {$this->own()}"),
@@ -830,6 +1103,8 @@ class ErpSeeder extends Seeder
         ], entries: $this->stockEntries('erp_stock_counts', "CASE d.purpose WHEN 'Opening stock' THEN 'Opening' ELSE 'Stock adjustment' END"));
 
         $this->manufacturingPosts($self, $used);
+        $this->assetPosts($used);
+        $this->savedPosts();
         $this->accountPosts($self, $used, $where, $lineIds, $states, $billed, $credit);
     }
 
@@ -847,6 +1122,118 @@ class ErpSeeder extends Seeder
             GROUP BY l.item_id, d.make_qty, m.qty, d.id, d.company_id
             SQL]);
         $this->post('erp_job_cards', [], ['submitted' => [['erp_check_job_card', '{message}']]], lock: 'SELECT id FROM erp_work_orders WHERE id = (SELECT work_order_id FROM erp_job_cards WHERE id = CAST(:id AS bigint)) FOR UPDATE');
+    }
+
+    private function assetPosts(string $used): void
+    {
+        $id = 'CAST(:id AS bigint)';
+        $on = fn (string $doc) => "WHERE id IN (SELECT x.asset_id FROM {$this->lines($doc)} x WHERE x.src_record_id = {$id})";
+        $lock = fn (string $where) => "SELECT id FROM erp_assets {$where} ORDER BY id FOR UPDATE";
+        $category = 'JOIN erp_asset_categories c ON c.id = a.category_id';
+        $none = 'CAST(NULL AS bigint)';
+        $submitted = "WHERE CAST(:docstatus AS bigint) = 1 AND d.id = {$id}";
+        // The accounts of an asset a of category c.
+        $assetAccount = $this->glAccount('Fixed asset', 'c.asset_account_id');
+        $lostAccount = $this->glAccount('Accumulated depreciation', 'c.depreciated_account_id');
+
+        $assets = "erp_assets a {$category} JOIN erp_assets d ON d.id = a.id {$submitted}";
+        $meta = $this->metas['erp_assets']->id;
+        // What is left after month k of n: the same every month, or twice an even share of what is left.
+        $left = fn (string $k) => "CASE WHEN {$k} = 0 THEN x.value WHEN {$k} >= x.n THEN x.salvage WHEN x.method = 'Declining balance' THEN GREATEST(x.value * POWER(GREATEST(1 - 2.0 / x.months, 0), {$k}), x.salvage) ELSE x.value - (x.value - x.salvage) * {$k} / x.n END";
+        $this->post('erp_assets', [$this->assetState("WHERE id = {$id}")], [
+            'submitted' => [['erp_check_asset', '{message}']], 'cancelled' => [['erp_check_used', $used]],
+        ], entries: [
+            "SELECT {$assetAccount}, a.cost, {$none}, {$none}, a.cost_center_id, {$none}, 'Fixed asset' FROM {$assets}",
+            "SELECT {$lostAccount}, -COALESCE(a.opening_depreciation, 0), {$none}, {$none}, a.cost_center_id, {$none}, 'Accumulated depreciation' FROM {$assets} AND a.is_existing",
+            "SELECT {$this->glAccount("CASE WHEN d.is_existing THEN 'Opening' ELSE 'Asset purchases' END", sql: true)}, CASE WHEN a.is_existing THEN COALESCE(a.opening_depreciation, 0) ELSE 0 END - a.cost, {$none}, {$none}, a.cost_center_id, {$none}, CASE WHEN a.is_existing THEN 'Opening' ELSE 'Asset purchases' END FROM {$assets}",
+        ], first: [<<<SQL
+            INSERT INTO erp_asset_lines (due_date, amount, is_booked, src_meta_id, src_record_id, company_id, created_at, updated_at)
+            SELECT CAST(DATE_TRUNC('month', x.start) + (k + 1) * INTERVAL '1 month' - INTERVAL '1 day' AS date), ROUND({$left('(k - x.done)')}, 2) - ROUND({$left('(k - x.done + 1)')}, 2),
+                FALSE, {$meta}, x.id, x.company_id, CAST(CURRENT_TIMESTAMP AS timestamp), CAST(CURRENT_TIMESTAMP AS timestamp)
+            FROM (SELECT a.id, a.company_id, a.method, a.available_from AS start, CAST(a.months AS numeric) AS months, COALESCE(a.salvage, 0) AS salvage, t.done, a.months - t.done AS n,
+                    a.cost - CASE WHEN a.is_existing THEN COALESCE(a.opening_depreciation, 0) ELSE 0 END AS value
+                FROM erp_assets a CROSS JOIN LATERAL (SELECT CAST(CASE WHEN a.is_existing THEN COALESCE(a.opening_months, 0) ELSE 0 END AS integer) AS done) t
+                WHERE a.id = {$id} AND CAST(:docstatus AS bigint) = 1 AND a.months > 0 AND NOT EXISTS (SELECT 1 FROM erp_asset_lines l WHERE l.src_record_id = a.id)) x
+                CROSS JOIN LATERAL generate_series(x.done, CAST(x.months AS integer) - 1) k
+            SQL], lock: "SELECT id FROM erp_purchase_invoice_lines WHERE id = (SELECT purchase_line_id FROM erp_assets WHERE id = {$id}) FOR UPDATE), held_assets AS (SELECT id FROM erp_assets WHERE id = {$id} FOR UPDATE");
+
+        $due = 'a.docstatus = 1 AND a.book_value > 0 AND s.src_record_id = a.id AND s.is_booked IS NOT TRUE AND s.due_date <= d.posting_date AND a.company_id IS NOT DISTINCT FROM d.company_id';
+        $lineMeta = $this->metas['erp_depreciations']->id;
+        $lost = "FROM erp_depreciation_lines l JOIN erp_depreciations d ON d.id = l.src_record_id JOIN erp_assets a ON a.id = l.asset_id {$category} {$submitted} GROUP BY a.cost_center_id, d.company_id";
+        $this->post('erp_depreciations', [
+            "UPDATE erp_depreciations SET total = (SELECT COALESCE(SUM(l.amount), 0) FROM erp_depreciation_lines l WHERE l.src_record_id = {$id}) WHERE id = {$id}",
+            $this->bookPlan($on('erp_depreciations')), $this->assetState($on('erp_depreciations')),
+        ], ['cancelled' => [['erp_check_used', $used]]], entries: [
+            "SELECT {$this->glAccount('Depreciation', 'c.expense_account_id')}, SUM(l.amount), {$none}, {$none}, a.cost_center_id, {$none}, 'Depreciation' {$lost}, c.expense_account_id",
+            "SELECT {$lostAccount}, -SUM(l.amount), {$none}, {$none}, a.cost_center_id, {$none}, 'Accumulated depreciation' {$lost}, c.depreciated_account_id",
+        ], first: [
+            // Locks the assets it is about to read, so two of these never take the same month.
+            "UPDATE erp_assets a SET updated_at = a.updated_at FROM erp_asset_lines s, erp_depreciations d WHERE {$due} AND d.id = {$id} AND CAST(:docstatus AS bigint) = 1",
+            "DELETE FROM erp_depreciation_lines WHERE src_record_id = {$id} AND CAST(:docstatus AS bigint) = 1",
+            <<<SQL
+            INSERT INTO erp_depreciation_lines (asset_id, due_date, amount, plan_line_id, src_meta_id, src_record_id, company_id, created_at, updated_at)
+            SELECT a.id, s.due_date, s.amount, s.id, {$lineMeta}, d.id, d.company_id, CAST(CURRENT_TIMESTAMP AS timestamp), CAST(CURRENT_TIMESTAMP AS timestamp)
+            FROM erp_assets a, erp_asset_lines s, erp_depreciations d WHERE {$due} AND d.id = {$id} AND CAST(:docstatus AS bigint) = 1 ORDER BY a.id, s.due_date
+            SQL,
+        ], lock: $lock($on('erp_depreciations')));
+
+        $move = fn (int $status, string $location, string $employee) => <<<SQL
+            UPDATE erp_assets a SET location_id = {$location}, employee_id = {$employee} FROM erp_asset_movement_lines l
+            WHERE l.asset_id = a.id AND l.src_record_id = {$id} AND CAST(:docstatus AS bigint) = {$status}
+            SQL;
+        $this->post('erp_asset_movements', [
+            "UPDATE erp_asset_movement_lines l SET from_location_id = a.location_id, from_employee_id = a.employee_id, moved_no = (SELECT COALESCE(MAX(n.moved_no), 0) + 1 FROM erp_asset_movement_lines n WHERE n.asset_id = a.id) FROM erp_assets a WHERE a.id = l.asset_id AND l.src_record_id = {$id} AND CAST(:docstatus AS bigint) = 1",
+            $move(1, 'COALESCE(l.to_location_id, a.location_id)', 'COALESCE(l.to_employee_id, a.employee_id)'),
+            $move(2, 'l.from_location_id', 'l.from_employee_id'),
+        ], ['submitted' => [['erp_check_movement', '{message}']], 'cancelled' => [['erp_check_moved_on', '{asset} was moved again since. Cancel that first.']]], lock: $lock($on('erp_asset_movements')));
+
+        $gone = "FROM erp_asset_disposal_lines l JOIN erp_asset_disposals d ON d.id = l.src_record_id JOIN erp_assets a ON a.id = l.asset_id {$category} {$submitted}";
+        $this->post('erp_asset_disposals', [
+            "UPDATE erp_asset_disposal_lines l SET value = a.book_value FROM erp_assets a WHERE a.id = l.asset_id AND l.src_record_id = {$id} AND CAST(:docstatus AS bigint) = 1",
+            $this->assetState($on('erp_asset_disposals')),
+        ], ['submitted' => [['erp_check_disposal', '{message}']], 'cancelled' => [['erp_check_used', $used]]], entries: [
+            "SELECT {$assetAccount}, -a.cost, {$none}, {$none}, a.cost_center_id, {$none}, 'Fixed asset' {$gone}",
+            "SELECT {$lostAccount}, a.depreciated, {$none}, {$none}, a.cost_center_id, {$none}, 'Accumulated depreciation' {$gone}",
+            "SELECT {$this->glAccount('Asset disposal')}, a.cost - a.depreciated, {$none}, {$none}, a.cost_center_id, {$none}, 'Asset disposal' {$gone}",
+        ], lock: $lock($on('erp_asset_disposals')));
+    }
+
+    /** What making a record does to others, or to itself: those that aren't submitted. */
+    private function savedPosts(): void
+    {
+        $id = 'CAST(:id AS bigint)';
+        $now = 'CAST(CURRENT_TIMESTAMP AS timestamp)';
+        $this->onSave('erp_customers', 'Customer made from a lead', "UPDATE erp_leads l SET customer_id = c.id, status = 'Converted' FROM erp_customers c WHERE c.id = {$id} AND l.id = c.lead_id AND l.customer_id IS NULL;\n\n"
+            ."UPDATE erp_opportunities o SET customer_id = c.id FROM erp_customers c WHERE c.id = {$id} AND o.lead_id = c.lead_id AND o.customer_id IS NULL");
+        $this->onSave('erp_opportunities', 'Opportunity of a lead', "UPDATE erp_leads l SET status = 'Opportunity' FROM erp_opportunities o WHERE o.id = {$id} AND l.id = o.lead_id AND l.status IN ('New', 'Contacted', 'Interested')");
+        $issue = <<<SQL
+            UPDATE erp_issues o SET status = CAST(:type AS text), opened_at = t.opened, answer_by = t.opened + t.response_hours * INTERVAL '1 hour', solve_by = t.opened + t.resolve_hours * INTERVAL '1 hour',
+                answered_at = CASE WHEN CAST(:type AS text) IN ('Open', 'On hold') THEN o.answered_at ELSE COALESCE(o.answered_at, {$now}) END,
+                solved_at = CASE WHEN CAST(:type AS text) IN ('Resolved', 'Closed') THEN COALESCE(o.solved_at, {$now}) END
+            FROM (SELECT i.id, COALESCE(i.opened_at, {$now}) AS opened, v.response_hours, v.resolve_hours
+                FROM erp_issues i LEFT JOIN erp_customers c ON c.id = i.customer_id LEFT JOIN LATERAL (
+                    SELECT l.response_hours, l.resolve_hours FROM erp_service_levels s JOIN erp_service_level_lines l ON l.src_record_id = s.id AND l.priority = i.priority
+                    WHERE s.is_active IS NOT FALSE AND (s.customer_id IS NULL OR s.customer_id = i.customer_id) AND (s.customer_group_id IS NULL OR s.customer_group_id = c.customer_group_id)
+                        AND (s.company_id IS NULL OR s.company_id = i.company_id)
+                    ORDER BY s.customer_id NULLS LAST, s.customer_group_id NULLS LAST, s.id LIMIT 1) v ON TRUE
+                WHERE i.id = {$id}) t
+            WHERE t.id = o.id
+            SQL;
+        $this->onSave('erp_issues', 'Times of an issue', $issue, 'Open');
+        foreach (WfmStatus::where('workflow_meta_id', $this->metas['erp_issues_flow']->id)->pluck('name', 'id') as $statusId => $status) {
+            $this->onSave('erp_issues', 'Times of an issue', $issue, $status, $statusId);
+        }
+    }
+
+    /** Runs a stage query with the record's id when a record of this model is made, or is moved into a status; $type is its :type. */
+    private function onSave(string $code, string $name, string $sql, ?string $type = null, ?int $statusId = null): void
+    {
+        $query = $this->query("{$code}_saved", "Saved: {$name}", 'stage_query', $sql, ['id', ...($type ? ['type'] : [])]);
+        $row = MetaProcessWorkflow::where('main_process_id', $this->metas[$code]->id)->where('process_id', $query->id)->count();
+        $step = MetaProcessWorkflow::firstOrCreate(['main_process_id' => $this->metas[$code]->id, 'process_id' => $query->id, 'on_status_id' => $statusId], ['order_number' => $row + 1, 'pos_x' => 420, 'pos_y' => 40 + 160 * $row]);
+        foreach (['id' => 'main.id'] + ($type ? ['type' => "={$type}"] : []) as $target => $source) {
+            MetaProcessBehaviour::updateOrCreate(['workflow_id' => $step->id, 'target_path' => $target], ['source_path' => $source]);
+        }
     }
 
     /** The posts of what only the accounts know: timesheets, invoices, payments and journal entries. */
@@ -875,9 +1262,10 @@ class ErpSeeder extends Seeder
             $this->countDone('erp_timesheets', 'billed_qty', 'erp_sales_invoices', 'timesheet_line_id', $lineIds('erp_sales_invoices', 'timesheet_line_id')),
             $timesheets(sprintf($where('erp_timesheets'), $lineIds('erp_sales_invoices', 'timesheet_line_id'))),
             $this->invoiceState('erp_sales_invoices', 'sales_invoice_id', $self),
-        ], ['submitted' => [['erp_check_sales_billing', '{message}'], ['erp_check_note_billing', '{message}'], ['erp_check_time_billing', '{message}'], $credit], 'cancelled' => [['erp_check_used', $used]]], entries: [
+        ], ['submitted' => [['erp_check_disposal_billing', '{asset} is already invoiced.'], ['erp_check_sales_billing', '{message}'], ['erp_check_note_billing', '{message}'], ['erp_check_time_billing', '{message}'], $credit], 'cancelled' => [['erp_check_used', $used]]], entries: [
             $this->entry('erp_sales_invoices', $this->glAccount('Receivable'), 'd.total', 'Receivable', ['customer' => 'd.customer_id']),
-            $this->entry('erp_sales_invoices', $line($this->glAccount('Sales')), '-SUM(l.amount)', 'Sales', [], true),
+            $this->entry('erp_sales_invoices', $line($this->glAccount('Sales')), '-SUM(l.amount)', 'Sales', [], true, 'AND i.is_fixed_asset IS NOT TRUE'),
+            $this->entry('erp_sales_invoices', $line($this->glAccount('Asset disposal')), '-SUM(l.amount)', 'Asset disposal', [], true, 'AND i.is_fixed_asset'),
             $this->entry('erp_sales_invoices', ...$tax('-')),
         ]);
         $this->post('erp_purchase_invoices', [
@@ -885,8 +1273,9 @@ class ErpSeeder extends Seeder
             $this->invoiceState('erp_purchase_invoices', 'purchase_invoice_id', $self),
         ], ['submitted' => [['erp_check_purchase_billing', '{message}'], ['erp_check_receipt_billing', '{message}']], 'cancelled' => [['erp_check_used', $used]]], entries: [
             $this->entry('erp_purchase_invoices', $this->glAccount('Payable'), '-d.total', 'Payable', ['supplier' => 'd.supplier_id']),
-            $this->entry('erp_purchase_invoices', $line($this->glAccount('Stock received but not billed')), 'SUM(l.amount)', 'Stock received but not billed', [], true, 'AND i.is_stock_item IS NOT FALSE'),
-            $this->entry('erp_purchase_invoices', $line($this->glAccount('Purchases')), 'SUM(l.amount)', 'Purchases', [], true, 'AND i.is_stock_item IS FALSE'),
+            $this->entry('erp_purchase_invoices', $line($this->glAccount('Stock received but not billed')), 'SUM(l.amount)', 'Stock received but not billed', [], true, 'AND i.is_fixed_asset IS NOT TRUE AND i.is_stock_item IS NOT FALSE'),
+            $this->entry('erp_purchase_invoices', $line($this->glAccount('Purchases')), 'SUM(l.amount)', 'Purchases', [], true, 'AND i.is_fixed_asset IS NOT TRUE AND i.is_stock_item IS FALSE'),
+            $this->entry('erp_purchase_invoices', $line($this->glAccount('Asset purchases')), 'SUM(l.amount)', 'Asset purchases', [], true, 'AND i.is_fixed_asset'),
             $this->entry('erp_purchase_invoices', ...$tax('')),
         ]);
 
@@ -995,8 +1384,8 @@ class ErpSeeder extends Seeder
             $steps[] = [$statusId, $post, ['docstatus' => '='.match ($status) {
                 'submitted' => 1, 'cancelled' => 2, default => 3
             }], null];
-            // A payment without lines is an advance.
-            foreach ([...($status === 'submitted' && $doc !== 'erp_payments' ? [['erp_check_lines', 'Add at least one line.']] : []), ...($checks[$status] ?? []), ...($entries ? [['erp_check_ledger', '{message}']] : [])] as [$check, $message]) {
+            // A payment without lines is an advance, an asset without them loses no value.
+            foreach ([...($status === 'submitted' && ! in_array($doc, ['erp_payments', 'erp_assets'], true) ? [['erp_check_lines', $doc === 'erp_depreciations' ? 'No asset has depreciation to post up to this date.' : 'Add at least one line.']] : []), ...($checks[$status] ?? []), ...($entries ? [['erp_check_ledger', '{message}']] : [])] as [$check, $message]) {
                 $steps[] = [$statusId, $this->metas[$check], match ($check) {
                     'erp_check_stock', 'erp_check_ledger' => ['type' => '='.$this->metas[$doc]->name],
                     'erp_check_used', 'erp_check_lines', 'erp_check_credit' => ['type' => "={$doc}"],
@@ -1106,6 +1495,39 @@ class ErpSeeder extends Seeder
             SQL;
     }
 
+    /** An opportunity follows its quotations and what was ordered from them. */
+    private function opportunityState(string $where): string
+    {
+        return <<<SQL
+            UPDATE erp_opportunities o SET status = CASE
+                WHEN EXISTS (SELECT 1 FROM erp_sales_order_lines n JOIN erp_sales_orders m ON m.id = n.src_record_id JOIN erp_quotations q ON q.id = n.quotation_id WHERE m.docstatus IN (1, 3) AND q.opportunity_id = o.id) THEN 'Converted'
+                WHEN EXISTS (SELECT 1 FROM erp_quotations q WHERE q.docstatus = 1 AND q.opportunity_id = o.id) THEN 'Quotation'
+                WHEN EXISTS (SELECT 1 FROM erp_quotations q WHERE q.docstatus = 3 AND q.opportunity_id = o.id) THEN 'Lost' ELSE 'Open' END
+            WHERE o.id IN (SELECT id FROM erp_opportunities {$where})
+            SQL;
+    }
+
+    /** Which lines of these assets' plans are posted. */
+    private function bookPlan(string $where): string
+    {
+        return <<<SQL
+            UPDATE erp_asset_lines s SET is_booked = EXISTS (SELECT 1 FROM erp_depreciation_lines n JOIN erp_depreciations m ON m.id = n.src_record_id WHERE m.docstatus = 1 AND n.plan_line_id = s.id)
+            WHERE s.src_record_id IN (SELECT id FROM erp_assets {$where})
+            SQL;
+    }
+
+    /** What these assets lost, what is left, and their state. */
+    private function assetState(string $where): string
+    {
+        return <<<SQL
+            UPDATE erp_assets o SET depreciated = t.lost, book_value = CASE WHEN o.docstatus = 1 AND t.gone IS NULL THEN o.cost - t.lost ELSE 0 END,
+                state = CASE WHEN o.docstatus = 2 THEN 'Cancelled' WHEN t.gone IS NOT NULL THEN t.gone WHEN o.cost - t.lost <= COALESCE(o.salvage, 0) AND t.lost > 0 THEN 'Fully depreciated' WHEN t.lost > 0 THEN 'Partly depreciated' ELSE 'In use' END
+            FROM (SELECT a.id, CASE WHEN a.is_existing THEN COALESCE(a.opening_depreciation, 0) ELSE 0 END + COALESCE((SELECT SUM(s.amount) FROM erp_asset_lines s WHERE s.src_record_id = a.id AND s.is_booked), 0) AS lost,
+                (SELECT m.kind FROM erp_asset_disposal_lines n JOIN erp_asset_disposals m ON m.id = n.src_record_id WHERE m.docstatus = 1 AND n.asset_id = a.id LIMIT 1) AS gone FROM erp_assets a) t
+            WHERE t.id = o.id AND o.id IN (SELECT id FROM erp_assets {$where}) AND o.docstatus > 0
+            SQL;
+    }
+
     /** What submitted payments paid of these invoices, and what is left. */
     private function invoiceState(string $doc, string $link, string $where): string
     {
@@ -1209,6 +1631,18 @@ class ErpSeeder extends Seeder
         $this->next('erp_work_orders', 'erp_material_requests', 'Material request', "d.source_warehouse_id AS warehouse_id, d.planned_start AS required_by, {$line}, {$left('consumed_qty')}", $still('consumed_qty'));
         $this->next('erp_work_orders', 'erp_job_cards', 'Job card', 'd.id AS work_order_id', lines: false);
 
+        $from = 'd.territory_id, d.sales_person_id';
+        $this->next('erp_leads', 'erp_customers', 'Customer', "COALESCE(d.company_name, d.name) AS name, CASE WHEN d.company_name IS NULL THEN 'Individual' ELSE 'Company' END AS customer_type, d.email, d.phone, d.address, {$from}, d.id AS lead_id", lines: false, open: 'd.customer_id IS NULL', when: 'customer_id == null');
+        $this->next('erp_leads', 'erp_opportunities', 'Opportunity', 'COALESCE(d.company_name, d.name) AS title, d.id AS lead_id, d.customer_id, d.source_id, d.campaign_id, d.sales_person_id', lines: false, open: "d.status <> 'Do not contact'", when: 'status != "Do not contact"');
+        $this->next('erp_opportunities', 'erp_quotations', 'Quotation', "COALESCE(d.customer_id, x.customer_id) AS customer_id, {$line}, l.qty, l.price, l.discount, d.id AS opportunity_id",
+            join: 'LEFT JOIN erp_opportunity_lines l ON l.src_record_id = d.id LEFT JOIN erp_leads x ON x.id = d.lead_id', lines: false, open: "d.status IN ('Open', 'Quotation')", when: 'status == "Open" || status == "Quotation"');
+
+        // One asset at a time, of the first line that has some left to register.
+        $rest = 'i.is_fixed_asset AND l.qty > (SELECT COUNT(*) FROM erp_assets n WHERE n.purchase_line_id = l.id AND n.docstatus < 2)';
+        $this->next('erp_purchase_invoices', 'erp_assets', 'Asset', 'd.supplier_id, d.cost_center_id, d.posting_date AS available_from, i.name, i.id AS asset_item_id, ROUND(l.amount / l.qty, 2) AS cost, l.id AS purchase_line_id',
+            "AND l.id = (SELECT MIN(l.id) FROM erp_purchase_invoice_lines l JOIN erp_items i ON i.id = l.item_id WHERE l.src_record_id = d.id AND {$rest})", 'JOIN erp_items i ON i.id = l.item_id');
+        $this->next('erp_asset_disposals', 'erp_sales_invoices', 'Sales invoice', 'i.id AS item_id, i.uom_id, 1 AS qty, l.value AS price, l.id AS disposal_line_id', "AND d.kind = 'Sold'", 'JOIN erp_assets a ON a.id = l.asset_id LEFT JOIN erp_items i ON i.id = a.asset_item_id');
+
         // Items with a default bill of materials are made, the others are bought.
         $bom = 'SELECT m.id FROM erp_boms m WHERE m.item_id = i.id AND m.docstatus = 1 AND m.is_default ORDER BY m.id DESC LIMIT 1';
         $this->runningLow('erp_reorder', 'Items to reorder', 'Items to buy that a warehouse is expected to run low on. Tick some and press Material request.', 'CAST(NULL AS bigint)', "NOT EXISTS ({$bom})");
@@ -1238,13 +1672,13 @@ class ErpSeeder extends Seeder
         return "({$alias}.company_id IS NULL OR {$alias}.company_id = CAST(:current_company_id AS bigint))";
     }
 
-    /** $lines false: a row per document instead of per line. */
-    private function next(string $from, string $to, string $label, string $columns, string $and = '', string $join = '', bool $lines = true): void
+    /** $lines false: a row per document instead of per line. $open and $when: which records have the button, for those that aren't submitted. */
+    private function next(string $from, string $to, string $label, string $columns, string $and = '', string $join = '', bool $lines = true, string $open = 'd.docstatus = 1', string $when = 'docstatus == 1'): void
     {
         [$join, $order] = $lines ? ["JOIN {$this->lines($from)} l ON l.src_record_id = d.id {$join}", 'l.id'] : [$join, 'd.id'];
-        $get = $this->query(substr($from, 0, -1).'_to_'.substr($to, 4), "{$this->metas[$from]->name} to {$this->metas[$to]->name}", 'get',
-            "SELECT {$columns}\nFROM {$from} d {$join}\nWHERE d.id = CAST(:id AS bigint) AND d.docstatus = 1 {$and}\nORDER BY {$order}", ['id']);
-        $this->button($this->metas[$from], $to, $label, $get, 'docstatus == 1');
+        $get = $this->query($this->one($from).'_to_'.substr($to, 4), "{$this->metas[$from]->name} to {$this->metas[$to]->name}", 'get',
+            "SELECT {$columns}\nFROM {$from} d {$join}\nWHERE d.id = CAST(:id AS bigint) AND {$open} {$and}\nORDER BY {$order}", ['id']);
+        $this->button($this->metas[$from], $to, $label, $get, $when);
     }
 
     private function button(Meta $grid, string $to, string $label, ?Meta $get = null, ?string $when = null): void
@@ -1347,6 +1781,44 @@ class ErpSeeder extends Seeder
             ['progress', 'Progress %', 'decimal'], ['open_tasks', 'Open tasks', 'integer'], ['hours', 'Hours', 'decimal'], $money('estimated_cost', 'Estimated cost'),
             $money('income', 'Income'), $money('costs', 'Costs'), $money('time_cost', 'Cost of hours'), $money('margin', 'Margin'),
         ]);
+        $this->moreReports($money);
+    }
+
+    private function moreReports(callable $money): void
+    {
+        $this->statement('erp_asset_register', 'Asset register', 'What we have, what it cost and what is left of it now.', <<<SQL
+            SELECT e.id, c.name AS category, e.doc_no, e.name, l.name AS location, p.name AS employee, e.available_from, e.state, e.cost, e.depreciated, e.book_value
+            FROM erp_assets e JOIN erp_asset_categories c ON c.id = e.category_id LEFT JOIN erp_asset_locations l ON l.id = e.location_id LEFT JOIN erp_employees p ON p.id = e.employee_id
+            WHERE e.docstatus = 1 AND e.state NOT IN ('Sold', 'Scrapped') AND {$this->company('e')}
+            SQL, ['category'], [['field' => 'doc_no', 'dir' => 'asc']], [
+            ['category', 'Category', 'string'], ['doc_no', 'Number', 'string'], ['name', 'Name', 'string'], ['location', 'Location', 'string'], ['employee', 'Used by', 'string'], ['available_from', 'In use from', 'date'], ['state', 'Progress', 'string'],
+            $money('cost', 'Cost'), $money('depreciated', 'Depreciated'), $money('book_value', 'Value now'),
+        ]);
+
+        $id = ['id', 'ID', 'integer', ['is_primary' => true, 'is_show' => false]];
+        $this->params($this->meta('erp_campaign_results', 'Campaign results', 'datagrid', [
+            'description' => 'What each campaign brought in: its leads, their opportunities, and what was ordered from them.',
+            'query_string' => <<<SQL
+                SELECT e.id, e.name, e.cost, (SELECT COUNT(*) FROM erp_leads l WHERE l.campaign_id = e.id) AS leads, (SELECT COUNT(*) FROM erp_leads l WHERE l.campaign_id = e.id AND l.status = 'Converted') AS converted,
+                    (SELECT COUNT(*) FROM erp_opportunities o WHERE o.campaign_id = e.id) AS opportunities, (SELECT COUNT(*) FROM erp_opportunities o WHERE o.campaign_id = e.id AND o.status = 'Converted') AS won,
+                    COALESCE((SELECT SUM(l.amount) FROM erp_sales_order_lines l JOIN erp_sales_orders s ON s.id = l.src_record_id JOIN erp_quotations q ON q.id = l.quotation_id JOIN erp_opportunities o ON o.id = q.opportunity_id
+                        WHERE o.campaign_id = e.id AND s.docstatus IN (1, 3)), 0) AS ordered
+                FROM erp_campaigns e WHERE {$this->company('e')}
+                SQL,
+        ]), [$id, ['name', 'Campaign', 'string', ['is_label' => true, 'is_criteria' => true]], $money('cost', 'Cost'), ['leads', 'Leads', 'integer'], ['converted', 'Became customers', 'integer'],
+            ['opportunities', 'Opportunities', 'integer'], ['won', 'Won', 'integer'], $money('ordered', 'Ordered')]);
+
+        $now = 'CAST(CURRENT_TIMESTAMP AS timestamp)';
+        $this->params($this->meta('erp_late_issues', 'Late issues', 'datagrid', [
+            'description' => 'Open issues not answered or solved in the time promised.',
+            'query_string' => <<<SQL
+                SELECT e.id, e.doc_no, e.subject, e.customer_id, e.priority, e.status, e.employee_id, e.answer_by, e.solve_by,
+                    CASE WHEN e.solve_by < {$now} THEN 'Solving' ELSE 'Answering' END AS late
+                FROM erp_issues e WHERE e.status NOT IN ('Resolved', 'Closed') AND (e.solve_by < {$now} OR (e.answered_at IS NULL AND e.answer_by < {$now})) AND {$this->company('e')}
+                SQL,
+        ]), [$id, ['doc_no', 'Number', 'string', ['is_criteria' => true]], ['subject', 'Subject', 'string', ['is_label' => true, 'is_criteria' => true]], ['customer_id', 'Customer', 'integer', $this->lookup('erp_customers', true)],
+            ['priority', 'Priority', 'string', ['is_criteria' => true]], ['status', 'Status', 'string', ['render_type' => 'status']], ['employee_id', 'Assigned to', 'integer', $this->lookup('erp_employees', true)],
+            ['late', 'Late in', 'string'], ['answer_by', 'Answer by', 'datetime'], ['solve_by', 'Solve by', 'datetime']]);
     }
 
     private function statement(string $code, string $name, string $description, string $sql, array $groups, array $sort, array $params, bool $id = true): void
@@ -1402,6 +1874,31 @@ class ErpSeeder extends Seeder
             ['tasks', 'Tasks by status', 'erp_tasks', ['type' => 'donut', 'x' => 'status'] + $count('Tasks'), 6, 2],
             ['by_employee', 'Hours by employee', 'erp_timesheets', ['type' => 'bar'] + $by('employee_id', 'erp_employees') + $sum('total_hours', 'Hours') + ['filters' => [$submitted], 'limit' => 10] + $dated, 6, 2],
         ]);
+        $not = fn (string $column, string ...$values) => array_map(fn (string $v) => ['column' => $column, 'op' => '!=', 'value' => $v], $values);
+        $pipeline = ['filters' => $not('status', 'Converted', 'Lost', 'Closed')];
+        $this->dashboard('erp_crm_overview', 'CRM overview', [
+            ['leads', 'New leads', 'erp_leads', $kpi + $count('New leads') + ['filters' => [['column' => 'status', 'op' => '=', 'value' => 'New']]], 4, 1],
+            ['pipeline', 'Open opportunities', 'erp_opportunities', $kpi + $sum('total', 'Open opportunities') + $pipeline + $money, 4, 1],
+            ['likely', 'Likely to come', 'erp_opportunities', $kpi + $sum('weighted', 'Likely to come') + $pipeline + $money, 4, 1],
+            ['by_stage', 'Open opportunities by stage', 'erp_opportunities', ['type' => 'bar'] + $by('stage_id', 'erp_sales_stages') + $sum('total', 'Amount') + $pipeline + $money, 6, 2],
+            ['by_source', 'Leads by source', 'erp_leads', ['type' => 'donut'] + $by('source_id', 'erp_lead_sources') + $count('Leads'), 6, 2],
+            ['by_status', 'Opportunities by status', 'erp_opportunities', ['type' => 'donut', 'x' => 'status'] + $count('Opportunities'), 6, 2],
+            ['lost', 'Lost because', 'erp_opportunities', ['type' => 'bar'] + $by('lost_reason_id', 'erp_lost_reasons') + $count('Lost') + ['filters' => [['column' => 'status', 'op' => '=', 'value' => 'Lost']]], 6, 2],
+        ]);
+        $this->dashboard('erp_assets_overview', 'Assets overview', [
+            ['value', 'Value now', 'erp_assets', $kpi + $sum('book_value', 'Value now') + ['filters' => [$submitted]] + $money, 4, 1],
+            ['count', 'Assets', 'erp_assets', $kpi + $count('Assets') + ['filters' => [$submitted, ...$not('state', 'Sold', 'Scrapped')]], 4, 1],
+            ['repairs', 'Being repaired', 'erp_asset_repairs', $kpi + $count('Being repaired') + ['filters' => [['column' => 'status', 'op' => '=', 'value' => 'Pending']]], 4, 1],
+            ['by_category', 'Value by category', 'erp_assets', ['type' => 'donut'] + $by('category_id', 'erp_asset_categories') + $sum('book_value', 'Value') + ['filters' => [$submitted]] + $money, 6, 2],
+            ['by_month', 'Depreciation by month', 'erp_depreciations', ['type' => 'column', 'x' => 'posting_date', 'bucket' => 'month'] + $sum('total', 'Depreciation') + ['filters' => [$submitted]] + $dated + $money, 6, 2],
+        ]);
+        $this->dashboard('erp_support_overview', 'Support overview', [
+            ['open', 'Open issues', 'erp_issues', $kpi + $count('Open issues') + $open, 6, 1],
+            ['claims', 'Open warranty claims', 'erp_warranty_claims', $kpi + $count('Open warranty claims') + $open, 6, 1],
+            ['by_month', 'Issues by month', 'erp_issues', ['type' => 'column', 'x' => 'opened_at', 'bucket' => 'month'] + $count('Issues'), 8, 2],
+            ['by_priority', 'Issues by priority', 'erp_issues', ['type' => 'donut', 'x' => 'priority'] + $count('Issues'), 4, 2],
+            ['by_type', 'Issues by type', 'erp_issues', ['type' => 'bar'] + $by('issue_type_id', 'erp_issue_types') + $count('Issues'), 12, 2],
+        ]);
         $this->dashboard('erp_stock_overview', 'Stock overview', [
             ['value', 'Stock value', 'erp_bins', $kpi + $sum('stock_value', 'Stock value') + $money, 6, 1],
             ['kinds', 'Items in stock', 'erp_bins', $kpi + $count('Items in stock') + ['filters' => [['column' => 'actual_qty', 'op' => '>', 'value' => '0']]], 6, 1],
@@ -1441,6 +1938,15 @@ class ErpSeeder extends Seeder
         $this->app('erp_project_app', 'Projects', 'Projects, their tasks, and the hours spent on them.', [
             'erp_projects_overview' => 'chart', 'erp_projects' => 'briefcase', 'erp_tasks' => 'clipboard', 'erp_timesheets' => 'clock', 'erp_project_summary' => 'chart',
         ], ['erp_project_types', 'erp_activity_types', 'erp_employees']);
+        $this->app('erp_crm', 'CRM', 'Leads and opportunities, up to the quotation.', [
+            'erp_crm_overview' => 'chart', 'erp_leads' => 'users', 'erp_opportunities' => 'coins', 'erp_quotations' => 'file', 'erp_appointments' => 'calendar', 'erp_contracts' => 'clipboard', 'erp_campaigns' => 'bell', 'erp_campaign_results' => 'chart', 'erp_customers' => 'users',
+        ], ['erp_lead_sources', 'erp_sales_stages', 'erp_lost_reasons', 'erp_sales_persons']);
+        $this->app('erp_asset_app', 'Assets', 'Equipment we own, what it loses in value, and who has it.', [
+            'erp_assets_overview' => 'chart', 'erp_assets' => 'briefcase', 'erp_depreciations' => 'coins', 'erp_asset_movements' => 'truck', 'erp_asset_disposals' => 'archive', 'erp_asset_repairs' => 'tool', 'erp_asset_maintenance' => 'calendar', 'erp_asset_register' => 'book',
+        ], ['erp_asset_categories', 'erp_asset_locations', 'erp_items']);
+        $this->app('erp_support', 'Support', 'What customers ask, and how fast we answer.', [
+            'erp_support_overview' => 'chart', 'erp_issues' => 'mail', 'erp_late_issues' => 'bell', 'erp_warranty_claims' => 'package', 'erp_customers' => 'users',
+        ], ['erp_issue_types', 'erp_service_levels']);
         $this->app('erp_setup', 'Setup', 'People, and the lists the other apps share.', [
             'erp_employees' => 'users', 'erp_departments' => 'folder', 'erp_designations' => 'star', 'erp_branches' => 'home', 'erp_items' => 'boxes', 'erp_warehouses' => 'package', 'erp_customers' => 'users', 'erp_suppliers' => 'truck',
             'erp_sales_persons' => 'users', 'erp_taxes' => 'receipt', 'erp_terms' => 'file',
@@ -1459,7 +1965,7 @@ class ErpSeeder extends Seeder
     private function startingRecords(): void
     {
         $tree = ['erp_item_groups' => ['All item groups', 'Products', 'Raw material', 'Services', 'Consumable'], 'erp_customer_groups' => ['All customer groups', 'Commercial', 'Individual', 'Government'], 'erp_territories' => ['All territories', 'Mongolia', 'Rest of the world'], 'erp_supplier_groups' => ['All supplier groups', 'Local', 'Services', 'Raw material'], 'erp_warehouses' => ['All warehouses', 'Stores', 'Finished goods', 'Goods in transit'],
-            'erp_departments' => ['All departments', 'Management', 'Sales', 'Purchasing', 'Production', 'Accounts'], 'erp_cost_centers' => ['All cost centers', 'Main']];
+            'erp_departments' => ['All departments', 'Management', 'Sales', 'Purchasing', 'Production', 'Accounts'], 'erp_cost_centers' => ['All cost centers', 'Main'], 'erp_asset_locations' => ['All locations', 'Office', 'Warehouse']];
         $now = ['created_at' => now(), 'updated_at' => now()];
         foreach ($tree as $table => $names) {
             if (DB::table($table)->doesntExist()) {
@@ -1467,23 +1973,38 @@ class ErpSeeder extends Seeder
                 DB::table($table)->insert(array_map(fn (string $name) => ['name' => $name, 'parent_id' => $root] + $now, $names));
             }
         }
-        foreach (['erp_uoms' => ['Pcs', 'Box', 'Kg', 'Litre', 'Metre', 'Hour'], 'erp_project_types' => ['For a customer', 'Internal'], 'erp_designations' => ['Manager', 'Accountant', 'Sales representative', 'Engineer', 'Worker']] as $table => $names) {
+        foreach (['erp_uoms' => ['Pcs', 'Box', 'Kg', 'Litre', 'Metre', 'Hour'], 'erp_project_types' => ['For a customer', 'Internal'], 'erp_designations' => ['Manager', 'Accountant', 'Sales representative', 'Engineer', 'Worker'],
+            'erp_lead_sources' => ['Website', 'Referral', 'Phone call', 'Exhibition', 'Advertisement'], 'erp_lost_reasons' => ['Price too high', 'Chose a competitor', 'No budget', 'No answer'], 'erp_issue_types' => ['Question', 'Problem', 'Request']] as $table => $names) {
             if (DB::table($table)->doesntExist()) {
                 DB::table($table)->insert(array_map(fn (string $name) => ['name' => $name] + $now, $names));
+            }
+        }
+        if (DB::table('erp_sales_stages')->doesntExist()) {
+            foreach (['First contact' => 10, 'Needs known' => 30, 'Offer made' => 60, 'Negotiating' => 80] as $stage => $probability) {
+                DB::table('erp_sales_stages')->insert(['name' => $stage, 'probability' => $probability] + $now);
+            }
+        }
+        if (DB::table('erp_asset_categories')->doesntExist()) {
+            foreach (['Computers' => 36, 'Vehicles' => 60, 'Furniture' => 60, 'Machinery' => 120, 'Land' => 0] as $category => $months) {
+                DB::table('erp_asset_categories')->insert(['name' => $category, 'method' => 'Straight line', 'months' => $months] + $now);
             }
         }
         if (DB::table('erp_fiscal_years')->doesntExist()) {
             DB::table('erp_fiscal_years')->insert(['name' => now()->year, 'from_date' => now()->startOfYear(), 'to_date' => now()->endOfYear(), 'is_closed' => false] + $now);
         }
-        if (DB::table('erp_accounts')->doesntExist()) {
-            $groups = [];
-            foreach (self::CHART as [$number, $label, $root, $use]) {
-                // An account is in the group its number starts with.
-                $parent = collect($groups)->filter(fn (int $id, string $start) => str_starts_with($number, $start))->last();
-                $id = DB::table('erp_accounts')->insertGetId(['number' => $number, 'name' => $label, 'parent_id' => $parent, 'root_type' => $root, 'account_type' => $use ?: null, 'is_group' => $use === false] + $now);
-                if ($use === false) {
-                    $groups[rtrim($number, '0')] = $id;
-                }
+        // An older chart gets an account for each use it has none for, as nothing can be posted without.
+        $newChart = DB::table('erp_accounts')->doesntExist();
+        foreach (self::CHART as [$number, $label, $root, $use]) {
+            if (! $newChart && (! $use || DB::table('erp_accounts')->where('account_type', $use)->exists())) {
+                continue;
+            }
+            if (DB::table('erp_accounts')->where(['number' => $number, 'name' => $label])->update(['account_type' => $use])) {
+                continue;
+            }
+            // It goes under the group its number starts with.
+            $parent = DB::table('erp_accounts')->where('is_group', true)->whereIn('number', [$number[0].'000', substr($number, 0, 2).'00'])->where('number', '<>', $number)->orderByDesc('number')->value('id');
+            if ($newChart || DB::table('erp_accounts')->where('name', $label)->doesntExist()) {
+                DB::table('erp_accounts')->insert(['number' => $number, 'name' => $label, 'parent_id' => $parent, 'root_type' => $root, 'account_type' => $use ?: null, 'is_group' => $use === false] + $now);
             }
         }
         if (DB::table('erp_payment_modes')->doesntExist()) {

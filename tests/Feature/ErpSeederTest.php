@@ -14,7 +14,7 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
-/** The Selling, Buying, Stock, Accounts, Manufacturing and Projects apps: what submitting and cancelling their documents does. */
+/** The ERP apps: what submitting and cancelling their documents does. */
 class ErpSeederTest extends TestCase
 {
     use RefreshDatabase;
@@ -307,6 +307,135 @@ class ErpSeederTest extends TestCase
         $this->assertEquals([40, 1, 8, 300, 0, 160, 140], [$row['progress'], $row['open_tasks'], $row['hours'], $row['income'], $row['costs'], $row['time_cost'], $row['margin']]);
     }
 
+    public function test_a_lead_becomes_a_customer_and_its_opportunity_follows_the_sale(): void
+    {
+        $campaign = $this->add('erp_campaigns', ['name' => 'Spring fair', 'cost' => 50])['id'];
+        $lead = $this->add('erp_leads', ['name' => 'Saraa', 'company_name' => 'Saraa LLC', 'status' => 'New', 'phone' => '99', 'campaign_id' => $campaign, 'notes' => [['noted_on' => '2026-12-30', 'note' => 'Wants chairs']]])['id'];
+        $stage = DB::table('erp_sales_stages')->where('probability', 60)->value('id');
+        $chance = $this->next('erp_leads', 'erp_opportunities', [$lead], ['status' => 'Open', 'stage_id' => $stage, 'probability' => 60, 'estimate' => null, 'lines' => [$this->line(2, ['price' => 100])]]);
+        $this->assertEquals(['Saraa LLC', 200, 120, $campaign], [$this->record('erp_opportunities', $chance)->title, $this->record('erp_opportunities', $chance)->total, $this->record('erp_opportunities', $chance)->weighted, $this->record('erp_opportunities', $chance)->campaign_id]);
+        $this->assertSame('Opportunity', $this->record('erp_leads', $lead)->status);
+
+        $customer = $this->next('erp_leads', 'erp_customers', [$lead]);
+        $this->assertSame(['Saraa LLC', '99'], [$this->record('erp_customers', $customer)->name, $this->record('erp_customers', $customer)->phone]);
+        $this->assertSame(['Converted', $customer], [$this->record('erp_leads', $lead)->status, $this->record('erp_leads', $lead)->customer_id]);
+        $this->assertSame($customer, $this->record('erp_opportunities', $chance)->customer_id);
+
+        $offer = $this->next('erp_opportunities', 'erp_quotations', [$chance]);
+        $this->assertSame($customer, $this->record('erp_quotations', $offer)->customer_id);
+        $this->move('erp_quotations', $offer, 'submitted');
+        $this->assertSame('Quotation', $this->record('erp_opportunities', $chance)->status);
+        $order = $this->next('erp_quotations', 'erp_sales_orders', [$offer], ['warehouse_id' => $this->stores]);
+        $this->move('erp_sales_orders', $order, 'submitted');
+        $this->assertSame('Converted', $this->record('erp_opportunities', $chance)->status);
+        $row = $this->getJson($this->path('erp_campaign_results'))->assertOk()->json('data.0');
+        $this->assertEquals([1, 1, 1, 1, 200], [$row['leads'], $row['converted'], $row['opportunities'], $row['won'], $row['ordered']]);
+
+        $this->move('erp_sales_orders', $order, 'cancelled');
+        $this->assertSame('Quotation', $this->record('erp_opportunities', $chance)->status);
+        $this->move('erp_quotations', $offer, 'lost');
+        $this->assertSame('Lost', $this->record('erp_opportunities', $chance)->status);
+        $this->postJson($this->path('erp_opportunities'), ['posting_date' => '2026-12-30', 'title' => 'x', 'status' => 'Lost', 'customer_id' => $customer])->assertJsonValidationErrors('lost_reason_id');
+    }
+
+    public function test_an_asset_is_bought_loses_value_moves_and_is_sold(): void
+    {
+        $laptop = $this->add('erp_items', ['code' => 'L1', 'name' => 'Laptop', 'uom_id' => DB::table('erp_uoms')->value('id'), 'is_stock_item' => false, 'is_fixed_asset' => true])['id'];
+        $bill = $this->add('erp_purchase_invoices', $this->doc(['posting_date' => '2026-10-15', 'supplier_id' => $this->supplier, 'lines' => [$this->line(2, ['item_id' => $laptop, 'price' => 1200])]]))['id'];
+        $this->move('erp_purchase_invoices', $bill, 'submitted');
+        $this->books(['1590' => 2400, '2110' => -2400]);
+
+        $kind = ['category_id' => DB::table('erp_asset_categories')->where('name', 'Computers')->value('id'), 'method' => 'Straight line', 'months' => 12, 'salvage' => null];
+        $asset = $this->next('erp_purchase_invoices', 'erp_assets', [$bill], $kind);
+        $this->move('erp_assets', $asset, 'submitted');
+        $this->books(['1510' => 1200, '1590' => 1200, '2110' => -2400]);
+        $plan = DB::table('erp_asset_lines')->where('src_record_id', $asset)->orderBy('due_date');
+        $this->assertEquals([12, 1200, '2026-10-31', '2027-09-30'], [$plan->count(), $plan->sum('amount'), $plan->min('due_date'), $plan->max('due_date')]);
+        $this->tryMove('erp_purchase_invoices', $bill, 'cancelled')->assertUnprocessable();
+
+        // The second one was half used before, on the declining balance; there is no third.
+        $second = $this->next('erp_purchase_invoices', 'erp_assets', [$bill], ['method' => 'Declining balance', 'months' => 4, 'salvage' => 100] + $kind);
+        $third = $this->add('erp_assets', $this->doc(['name' => 'More', 'cost' => 1, 'available_from' => '2026-10-15', 'purchase_line_id' => $this->record('erp_assets', $asset)->purchase_line_id] + $kind))['id'];
+        $this->move('erp_assets', $second, 'submitted');
+        $this->assertEquals([600, 300, 150, 50], DB::table('erp_asset_lines')->where('src_record_id', $second)->orderBy('due_date')->pluck('amount')->all());
+        $this->tryMove('erp_assets', $third, 'submitted')->assertUnprocessable()->assertJsonPath('message', 'All of that purchase is registered already.');
+
+        $sale = $this->add('erp_asset_disposals', $this->doc(['kind' => 'Sold', 'lines' => [['asset_id' => $asset]]]))['id'];
+        $this->tryMove('erp_asset_disposals', $sale, 'submitted')->assertUnprocessable()->assertJsonPath('message', 'Laptop has depreciation to post up to this date. Submit that first.');
+        $lost = $this->add('erp_depreciations', $this->doc([]))['id'];
+        $this->move('erp_depreciations', $lost, 'submitted');
+        $this->assertEquals([1100, 'Partly depreciated', 1000], [$this->record('erp_depreciations', $lost)->total, $this->record('erp_assets', $asset)->state, $this->record('erp_assets', $asset)->book_value]);
+        $this->books(['1510' => 2400, '1520' => -1100, '2110' => -2400, '6700' => 1100]);
+        $again = $this->add('erp_depreciations', $this->doc([]))['id'];
+        $this->tryMove('erp_depreciations', $again, 'submitted')->assertUnprocessable()->assertJsonPath('message', 'No asset has depreciation to post up to this date.');
+        $this->move('erp_depreciations', $lost, 'cancelled');
+        $this->assertEquals([1200, 'In use'], [$this->record('erp_assets', $asset)->book_value, $this->record('erp_assets', $asset)->state]);
+        $this->move('erp_depreciations', $again, 'submitted');
+
+        [$office, $shed] = DB::table('erp_asset_locations')->whereNotNull('parent_id')->orderBy('id')->pluck('id');
+        $moves = [];
+        foreach ([$office, $shed] as $place) {
+            $moves[] = $this->add('erp_asset_movements', $this->doc(['lines' => [['asset_id' => $asset, 'to_location_id' => $place]]]))['id'];
+            $this->move('erp_asset_movements', end($moves), 'submitted');
+        }
+        $this->tryMove('erp_asset_movements', $moves[0], 'cancelled')->assertUnprocessable()->assertJsonPath('message', 'Laptop was moved again since. Cancel that first.');
+        $this->assertSame($shed, $this->record('erp_assets', $asset)->location_id);
+        $this->move('erp_asset_movements', $moves[1], 'cancelled');
+        $this->assertSame($office, $this->record('erp_assets', $asset)->location_id);
+        $this->move('erp_asset_movements', $moves[0], 'cancelled');
+        $this->assertNull($this->record('erp_assets', $asset)->location_id);
+
+        // Sold for 1100 while 1000 is left of it: 100 gained.
+        $this->move('erp_asset_disposals', $sale, 'submitted');
+        $this->assertEquals(['Sold', 0], [$this->record('erp_assets', $asset)->state, $this->record('erp_assets', $asset)->book_value]);
+        $this->tryMove('erp_depreciations', $again, 'cancelled')->assertUnprocessable();
+        $invoice = $this->next('erp_asset_disposals', 'erp_sales_invoices', [$sale], ['customer_id' => $this->customer], ['price' => 1100]);
+        $this->move('erp_sales_invoices', $invoice, 'submitted');
+        $this->books(['1210' => 1100, '1510' => 1200, '1520' => -900, '2110' => -2400, '4800' => -100, '6700' => 1100]);
+        $twice = $this->next('erp_asset_disposals', 'erp_sales_invoices', [$sale], ['customer_id' => $this->customer], ['price' => 1]);
+        $this->tryMove('erp_sales_invoices', $twice, 'submitted')->assertUnprocessable()->assertJsonPath('message', 'Laptop is already invoiced.');
+        $this->assertCount(1, $this->report('erp_asset_register')['rows'] ?? $this->report('erp_asset_register')['data']);
+    }
+
+    public function test_an_asset_from_before_keeps_only_what_is_left_to_lose(): void
+    {
+        $values = ['name' => 'Van', 'category_id' => DB::table('erp_asset_categories')->where('name', 'Vehicles')->value('id'), 'method' => 'Straight line', 'months' => 10, 'cost' => 1000, 'salvage' => 100, 'available_from' => '2026-01-31', 'is_existing' => true, 'opening_months' => 7];
+        $van = $this->add('erp_assets', $this->doc($values + ['opening_depreciation' => 1100]))['id'];
+        $this->tryMove('erp_assets', $van, 'submitted')->assertUnprocessable()->assertJsonPath('message', 'It cannot have lost more than its cost.');
+        $van = $this->add('erp_assets', $this->doc($values + ['opening_depreciation' => 600]))['id'];
+        $this->move('erp_assets', $van, 'submitted');
+        $this->books(['1510' => 1000, '1520' => -600, '3300' => -400]);
+        $this->assertEquals(['2026-08-31' => 100, '2026-09-30' => 100, '2026-10-31' => 100], DB::table('erp_asset_lines')->where('src_record_id', $van)->pluck('amount', 'due_date')->all());
+        $this->move('erp_depreciations', $this->add('erp_depreciations', $this->doc([]))['id'], 'submitted');
+        $this->assertEquals(['Fully depreciated', 100], [$this->record('erp_assets', $van)->state, $this->record('erp_assets', $van)->book_value]);
+        $this->move('erp_asset_disposals', $this->add('erp_asset_disposals', $this->doc(['kind' => 'Scrapped', 'lines' => [['asset_id' => $van]]]))['id'], 'submitted');
+        $this->books(['3300' => -400, '4800' => 100, '6700' => 300]);
+    }
+
+    public function test_an_issue_gets_the_times_its_customer_was_promised(): void
+    {
+        $times = fn (int $hours) => [['priority' => 'High', 'response_hours' => $hours, 'resolve_hours' => 10 * $hours]];
+        $this->add('erp_service_levels', ['name' => 'Everyone', 'is_active' => true, 'lines' => $times(8)]);
+        $this->add('erp_service_levels', ['name' => 'Bat', 'customer_id' => $this->customer, 'is_active' => true, 'lines' => $times(2)]);
+        $values = ['subject' => 'Leg broke', 'customer_id' => $this->customer, 'priority' => 'High', 'status' => 'Open'];
+        $issue = $this->add('erp_issues', $values)['id'];
+        $other = $this->add('erp_issues', ['customer_id' => null] + $values)['id'];
+        $hours = fn (int $id, string $to) => (int) round((strtotime($this->record('erp_issues', $id)->{$to}) - strtotime($this->record('erp_issues', $id)->opened_at)) / 3600);
+        $this->assertSame([2, 20, 8], [$hours($issue, 'answer_by'), $hours($issue, 'solve_by'), $hours($other, 'answer_by')]);
+        $this->assertNull($this->record('erp_issues', $issue)->answered_at);
+
+        DB::table('erp_issues')->where('id', $issue)->update(['opened_at' => DB::raw("opened_at - INTERVAL '3 hours'")]);
+        $this->move('erp_issues', $issue, 'on_hold');
+        $this->move('erp_issues', $issue, 'open');
+        $this->assertSame([[$issue, 'Answering']], array_map(fn (array $r) => [$r['id'], $r['late']], $this->getJson($this->path('erp_late_issues'))->assertOk()->json('data')));
+        $this->move('erp_issues', $issue, 'replied');
+        $this->assertSame([], $this->getJson($this->path('erp_late_issues'))->json('data'));
+        $this->move('erp_issues', $issue, 'resolved');
+        $this->assertNotNull($this->record('erp_issues', $issue)->solved_at);
+        $this->move('erp_issues', $issue, 'open');
+        $this->assertSame([null, 'Open'], [$this->record('erp_issues', $issue)->solved_at, $this->record('erp_issues', $issue)->status]);
+    }
+
     public function test_seeding_again_keeps_the_records_and_what_people_added(): void
     {
         $this->opening(3, 60);
@@ -409,7 +538,9 @@ class ErpSeederTest extends TestCase
         $grid = Meta::where('code', $from)->value('id');
         $button = MetaAction::where('grid_meta_id', $grid)->where('action', 'consolidate')->where('form_meta_id', Meta::where('code', $to)->value('id'))->sole();
         $filled = $this->postJson("/api/metas/{$grid}/consolidate/{$button->id}", ['ids' => array_map(strval(...), $ids)])->assertOk()->json();
-        $filled['lines'] = array_map(fn (array $l) => $line + $l + ['discount' => null], $filled['lines'] ?? []);
+        if (isset($filled['lines'])) {
+            $filled['lines'] = array_map(fn (array $l) => $line + $l + ['discount' => null], $filled['lines']);
+        }
 
         return $this->add($to, $this->doc($more + $filled))['id'];
     }
