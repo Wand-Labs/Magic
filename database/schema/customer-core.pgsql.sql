@@ -420,7 +420,9 @@ CREATE TABLE "meta_process_workflow" (
     "created_at" timestamp(0) without time zone,
     "updated_at" timestamp(0) without time zone,
     "pos_x" integer,
-    "pos_y" integer
+    "pos_y" integer,
+    "on_status_id" bigint,
+    "stop_message" character varying(500)
 )
 -- @@
 CREATE TABLE "meta_query_map" (
@@ -760,7 +762,8 @@ CREATE TABLE "wfm_status" (
     "workflow_meta_id" bigint,
     "color" character varying(255),
     "meta_id" bigint,
-    "label_name" character varying(255)
+    "label_name" character varying(255),
+    "is_locked" boolean NOT NULL DEFAULT false
 )
 -- @@
 CREATE TABLE "wfm_status_log" (
@@ -1177,6 +1180,8 @@ ALTER TABLE "meta_process_transition" ADD CONSTRAINT "meta_process_transition_ta
 -- @@
 ALTER TABLE "meta_process_workflow" ADD CONSTRAINT "meta_process_workflow_main_process_id_foreign" FOREIGN KEY (main_process_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
+ALTER TABLE "meta_process_workflow" ADD CONSTRAINT "meta_process_workflow_on_status_id_foreign" FOREIGN KEY (on_status_id) REFERENCES wfm_status(id) ON DELETE CASCADE
+-- @@
 ALTER TABLE "meta_process_workflow" ADD CONSTRAINT "meta_process_workflow_process_id_foreign" FOREIGN KEY (process_id) REFERENCES metas(id) ON DELETE CASCADE
 -- @@
 ALTER TABLE "meta_query_map" ADD CONSTRAINT "meta_query_map_meta_id_foreign" FOREIGN KEY (meta_id) REFERENCES metas(id) ON DELETE CASCADE
@@ -1467,3 +1472,5 @@ INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_111016_creat
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_113047_let_people_keep_their_own_views', 1)
 -- @@
 INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_29_125934_add_config_to_meta_params', 1)
+-- @@
+INSERT INTO "migrations" ("migration", "batch") VALUES ('2026_12_30_113007_let_moves_run_steps_and_lock_records', 1)

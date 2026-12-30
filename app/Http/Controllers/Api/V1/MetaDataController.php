@@ -865,8 +865,13 @@ class MetaDataController extends Controller
         $row = $this->withoutHidden(DB::table($source['table'])->select($source['columns'])->where($source['key'], $id), $source, $request)->first();
 
         abort_if(! $row, 404, 'Record not found.');
+        $row = $this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0];
+        // Its form only shows it then.
+        if ($locked = WfmStatus::locking($source['table'], DB::table($source['table'])->where($source['key'], $id)->first())) {
+            $row->_locked = $locked->label_name ?: $locked->name;
+        }
 
-        return response()->json($this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0]);
+        return response()->json($row);
     }
 
     /** A settings form's values (UserSettings), whatever record id is asked for; $save keeps the ones sent first. */
@@ -1058,6 +1063,7 @@ class MetaDataController extends Controller
         }
 
         $before = DB::table($source['table'])->where($source['key'], $id)->first();
+        WfmStatus::requireUnlocked($source['table'], $before);
         $all = $this->details($meta);
         $details = $this->applicable($all, $request, $before);
         $request->merge($this->withDefaults($request->all(), $source, $details, $request->user(), false));
@@ -1103,6 +1109,7 @@ class MetaDataController extends Controller
         abort_unless($this->withoutHidden(DB::table($source['table'])->where($source['key'], $id), $source, $request)->exists(), 404, 'Record not found.');
         $details = $this->details($meta);
         $before = DB::table($source['table'])->where($source['key'], $id)->first();
+        WfmStatus::requireUnlocked($source['table'], $before);
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $details, $id) : null;
         $deleted = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $id, $meta, $logged, $request) {
             foreach ($details as $detail) {

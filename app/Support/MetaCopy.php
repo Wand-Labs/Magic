@@ -4,7 +4,7 @@ namespace App\Support;
 
 use App\Models\Meta;
 use App\Models\User;
-use App\Models\WfmStatusLog;
+use App\Models\WfmStatus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -52,7 +52,7 @@ class MetaCopy
     /**
      * Makes the target the same as the source: its settings and all its parts, keeping its id,
      * code and name, so menus, links and records that point at it still do. The target's
-     * state is kept as a version first. A workflow status records have been in stays.
+     * state is kept as a version first. A workflow status in use (WfmStatus::inUse) stays.
      *
      * @return list<string> what could not be done as asked
      */
@@ -177,10 +177,9 @@ class MetaCopy
                 }
             }
             if ($name === 'wfm_statuses') {
-                $used = WfmStatusLog::whereIn('status_id', $ids)->pluck('status_id')
-                    ->merge(WfmStatusLog::whereIn('prev_status_id', $ids)->pluck('prev_status_id'))->unique();
+                $used = WfmStatus::inUse($ids);
                 foreach (DB::table('wfm_status')->whereIn('id', $used)->pluck('name') as $status) {
-                    $warnings[] = "The status \"{$status}\" stays: records have been in it.";
+                    $warnings[] = "The status \"{$status}\" stays: records have been in it or a process flow waits for it.";
                 }
                 $ids = $ids->diff($used);
             }

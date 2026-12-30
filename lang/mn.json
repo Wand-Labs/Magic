@@ -808,5 +808,7 @@
     "There is no record to choose for \":name\" yet, so saving can't be tested fully.": "\":name\" талбарт сонгох бичлэг алга тул хадгалалтыг бүрэн шалгах боломжгүй.",
     ":doing is not allowed.": ":doing эрхгүй байна.",
     ":doing was refused with sample values. :why": ":doing жишээ утгаар амжилтгүй боллоо. :why",
-    ":doing failed: :why": ":doing амжилтгүй боллоо: :why"
+    ":doing failed: :why": ":doing амжилтгүй боллоо: :why",
+    "This record is \":status\", so it can't be changed.": "Энэ бичлэг \":status\" төлөвтэй тул засах боломжгүй.",
+    "The process flow of \":name\" runs steps when a record moves here. Change those steps first.": "\":name\"-ийн процесс энд шилжихэд алхам ажиллуулдаг. Эхлээд тэр алхмуудыг өөрчилнө үү."
 }

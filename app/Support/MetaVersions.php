@@ -4,7 +4,7 @@ namespace App\Support;
 
 use App\Models\MetaVersion;
 use App\Models\User;
-use App\Models\WfmStatusLog;
+use App\Models\WfmStatus;
 use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
@@ -53,7 +53,7 @@ class MetaVersions
             'params' => ['table' => 'meta_params', 'scope' => $own('main_meta_id'), 'self' => ['parent_id'], 'refs' => ['ref_meta_id' => ['metas', false]]],
             'actions' => ['table' => 'meta_actions', 'scope' => $own('grid_meta_id'), 'self' => [], 'refs' => ['form_meta_id' => ['metas', false], 'get_meta_id' => ['metas', false]]],
             'permissions' => ['table' => 'meta_permissions', 'scope' => $own('meta_id'), 'self' => [], 'refs' => ['role_id' => ['roles', true]]],
-            'process_steps' => ['table' => 'meta_process_workflow', 'scope' => $own('main_process_id'), 'self' => [], 'refs' => ['process_id' => ['metas', true]]],
+            'process_steps' => ['table' => 'meta_process_workflow', 'scope' => $own('main_process_id'), 'self' => [], 'refs' => ['process_id' => ['metas', true], 'on_status_id' => ['wfm_status', true]]],
             'process_transitions' => ['table' => 'meta_process_transition', 'scope' => $own('main_process_id'), 'self' => [], 'refs' => [
                 'source_id' => ['meta_process_workflow', true], 'target_id' => ['meta_process_workflow', true],
             ]],
@@ -230,10 +230,9 @@ class MetaVersions
                     $keep = array_column($snapshot['parts'][$name] ?? [], 'id');
                     $extra = ($part['scope'])(DB::table($part['table']), $id)->whereNotIn('id', $keep)->pluck('id');
                     if ($name === 'wfm_statuses') {
-                        $used = WfmStatusLog::whereIn('status_id', $extra)->pluck('status_id')
-                            ->merge(WfmStatusLog::whereIn('prev_status_id', $extra)->pluck('prev_status_id'))->unique();
+                        $used = WfmStatus::inUse($extra);
                         foreach (DB::table('wfm_status')->whereIn('id', $used)->pluck('name') as $status) {
-                            $warnings[] = "The status \"{$status}\" stays: records have been in it.";
+                            $warnings[] = "The status \"{$status}\" stays: records have been in it or a process flow waits for it.";
                         }
                         $extra = $extra->diff($used);
                     }

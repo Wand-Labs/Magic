@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Models\Meta;
 use App\Models\MetaParam;
 use App\Models\User;
+use App\Models\WfmStatus;
 use DateTimeImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
@@ -468,6 +469,10 @@ class ExcelImport
                     ? DB::table($this->table)->whereIn($this->primary, array_filter(array_column($records, 'id')))->get()->keyBy($this->primary)->map(fn ($r) => (array) $r)
                     : collect();
                 $log = [];
+                if (WfmStatus::where('is_locked', true)->exists()) {
+                    DB::table($this->table)->whereIn($this->primary, array_filter(array_column($records, 'id')))->get()
+                        ->each(fn (object $row) => WfmStatus::requireUnlocked($this->table, $row));
+                }
                 foreach ($records as $r) {
                     $values = $r['values'] + ($hasUpdated ? ['updated_at' => $now] : []) + $changed;
                     if ($r['id'] === null) {

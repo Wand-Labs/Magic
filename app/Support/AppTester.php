@@ -260,7 +260,7 @@ class AppTester
         $values = [];
         foreach (MetaParam::where('main_meta_id', $form->id)->orderBy('order_number')->get() as $param) {
             $field = $param->field_path;
-            if ($param->is_primary || ! $param->is_show || $field === $foreignKey || in_array($field, ParamRules::managed($table), true)
+            if ($param->is_primary || ! $param->is_show || $field === $foreignKey || ($table !== '' && in_array($field, ParamRules::managed($table), true))
                 || in_array($param->data_type, self::NO_SAMPLE, true) || Autonumber::config($param) || Formula::of($param) !== null) {
                 continue;
             }

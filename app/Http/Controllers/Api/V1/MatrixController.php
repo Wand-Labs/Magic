@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Meta;
+use App\Models\WfmStatus;
 use App\Support\Access;
 use App\Support\ModelColumns;
 use App\Support\RecordLog;
@@ -98,6 +99,7 @@ class MatrixController extends Controller
                 $value = $cell['value'] === '' ? null : $cell['value'];
                 $pair = [$c['row'] => (int) $cell['row'], $c['column'] => (int) $cell['column']];
                 $before = ModelColumns::forCompany(DB::table($table), $table)->where($pair)->first();
+                WfmStatus::requireUnlocked($table, $before);
                 if ($before) {
                     DB::table($table)->where($pair)->when(isset($before->id), fn ($q) => $q->where('id', $before->id))->update([$c['value'] => $value] + ModelColumns::stamp($table, false, $request->user()) + array_diff_key($now, ['created_at' => 1]));
                     if ($logged) {

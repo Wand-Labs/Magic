@@ -10,7 +10,6 @@ use App\Models\MetaVersion;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\WfmStatus;
-use App\Support\MetaVersions;
 use Database\Seeders\ProcurementDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -154,7 +153,7 @@ class MetaVersionTest extends TestCase
         $status = WfmStatus::create(['workflow_meta_id' => $workflow->id, 'code' => 'on_hold', 'name' => 'On hold']);
         DB::table('wfm_status_log')->insert(['workflow_meta_id' => $workflow->id, 'record_id' => 1, 'status_id' => $status->id, 'created_at' => now()]);
 
-        $this->postJson("/api/meta-versions/{$id}/restore")->assertOk()->assertJsonPath('warnings', ['The status "On hold" stays: records have been in it.']);
+        $this->postJson("/api/meta-versions/{$id}/restore")->assertOk()->assertJsonPath('warnings', ['The status "On hold" stays: records have been in it or a process flow waits for it.']);
         $this->assertNotNull($status->fresh());
     }
 
