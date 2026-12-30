@@ -424,6 +424,7 @@ $publicRoutes = function () {
     // Records behind a datagrid or form meta.
     Route::get('/metas/{meta}/data', [MetaDataController::class, 'index']);
     Route::get('/metas/{meta}/statement', [MetaDataController::class, 'statement']);
+    Route::get('/metas/{meta}/statement/pdf', [DocumentController::class, 'statement']);
     Route::get('/metas/{meta}/facets', [MetaDataController::class, 'facets']);
     Route::get('/metas/{meta}/pivot', [MetaDataController::class, 'pivot']);
     Route::post('/metas/{meta}/data', [MetaDataController::class, 'store']);

@@ -73,6 +73,8 @@
     "Each item must be an object.": "Зүйл бүр объект байх ёстой.",
     "Each role can only appear once per status.": "Эрх бүр төлөв бүрт зөвхөн нэг удаа гарна.",
     "Fill in :fields before exporting.": "Экспортлохоос өмнө :fields-г бөглөнө үү.",
+    "Fill in :fields before printing.": "Хэвлэхээс өмнө :fields-г бөглөнө үү.",
+    "More than :max records match. Narrow the filters and print again.": "Тохирох бичлэг :max-аас олон байна. Шүүлтүүрээ нарийсгаад дахин хэвлэнэ үү.",
     "Give the new grid a name.": "Шинэ хүснэгтэд нэр өгнө үү.",
     "::name of \":name2\" takes a value or a parameter.": "\":name2\"-ийн ::name утга эсвэл параметр авна.",
     "Invalid credentials.": "Нэвтрэх мэдээлэл буруу байна.",
