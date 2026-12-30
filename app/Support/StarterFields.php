@@ -82,8 +82,8 @@ class StarterFields
             || Schema::hasTable($table)) {
             return null;
         }
-        $specs = MetaParam::where('main_meta_id', $meta->id)->whereNull('parent_id')->where('field_path', '<>', 'id')
-            ->orderBy('order_number')->get()->map(fn (MetaParam $p) => Structure::spec($p))->all();
+        $specs = MetaParam::inFormOrder(MetaParam::where('main_meta_id', $meta->id)->topLevel()->where('field_path', '<>', 'id')
+            ->orderBy('order_number')->get())->map(fn (MetaParam $p) => Structure::spec($p))->all();
 
         try {
             Schema::create($table, function (Blueprint $t) use ($specs) {

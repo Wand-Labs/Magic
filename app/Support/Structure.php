@@ -23,6 +23,11 @@ use Throwable;
  * Nothing changes until apply(). The first apply creates the table, which then belongs to the
  * structure (meta_structures); later ones add new columns and change edited ones. A column whose
  * param was removed is never dropped. A structure only touches a table it made itself.
+ *
+ * A model meta makes its table the same way, and is its own grid and form: the first apply gives
+ * it the buttons, not other metas. A workflow it names (ref_meta_id) that has no table yet takes
+ * the model's. Its code names its table, and its subgrid params (the metas its workspace shows)
+ * are no columns. Its table also has ModelColumns: a param of one of those names only shows it.
  */
 class Structure
 {
@@ -46,13 +51,34 @@ class Structure
         if ($owned && $owned->table_name !== $table) {
             $problems[] = __('This structure made the table ":table". Set the table back to it: a made table is not renamed.', ['table' => $owned->table_name]);
         } elseif (! $owned) {
-            $problems = [...$problems, ...self::tableProblems($table)];
+            $found = self::tableProblems($table);
+            if ($found && $meta->isModel()) {
+                $found[] = __('A model\'s code names its table: change its code.');
+            }
+            $problems = [...$problems, ...$found];
         }
 
+        $workflow = self::workflow($meta);
+        $claims = $workflow && trim((string) $workflow->table_name) === '';
+        if ($workflow && ! $claims && strtolower(trim((string) $workflow->table_name)) !== $table) {
+            $problems[] = __('The workflow ":workflow" runs the records of ":table". Choose or make another workflow for this one.', ['workflow' => $workflow->name, 'table' => $workflow->table_name]);
+        }
+
+        $own = self::ownSpecs($meta, $owned);
         $specs = [];
         foreach (self::params($meta) as $param) {
             $spec = self::spec($param);
-            $problem = self::paramProblem($spec, $param);
+            if (isset($own[$spec['name']]) || ($own && in_array($spec['name'], ['created_at', 'updated_at'], true))) {
+                $type = $own[$spec['name']]['type'] ?? 'datetime';
+                if ($spec['type'] !== $type) {
+                    $problems[] = __('":column" is made by the model: its param is of type :type.', ['column' => $spec['name'], 'type' => $type]);
+                }
+
+                continue;
+            }
+            $problem = $workflow && $spec['name'] === 'status_id'
+                ? __('":column" is made for the workflow; remove that param.', ['column' => 'status_id'])
+                : self::paramProblem($spec, $param);
             if ($problem) {
                 $problems[] = $problem;
             } elseif (isset($specs[$spec['name']])) {
@@ -64,6 +90,7 @@ class Structure
         if (! $specs) {
             $problems[] = __('Add params first: each one becomes a column.');
         }
+        $specs += $own;
 
         $changes = [];
         $applied = $owned?->columns ?? [];
@@ -81,6 +108,8 @@ class Structure
             } elseif (self::differs($before, $spec)) {
                 $problems = [...$problems, ...self::changeProblems($owned->table_name, $before, $spec)];
                 $changes[] = self::change('change', $spec, self::describe($before).' → '.self::describe($spec));
+            } elseif ($claims && $name === 'status_id') {
+                $changes[] = self::change('change', $spec, __('The workflow ":workflow" will run this table.', ['workflow' => $workflow->name]));
             }
         }
         foreach (array_diff_key($applied, $specs) as $name => $spec) {
@@ -102,7 +131,9 @@ class Structure
         $plan = self::plan($meta);
         abort_if($plan['problems'], 422, $plan['problems'][0] ?? '');
         $table = $plan['table'];
-        $specs = collect(self::params($meta))->map(fn (MetaParam $p) => self::spec($p))->keyBy('name')->all();
+        $workflow = self::workflow($meta);
+        $own = self::ownSpecs($meta, MetaStructure::where('meta_id', $meta->id)->first());
+        $specs = collect(self::params($meta))->map(fn (MetaParam $p) => self::spec($p))->keyBy('name')->except(['created_at', 'updated_at', ...array_keys($own)])->all() + $own;
         $done = array_values(array_filter($plan['changes'], fn (array $c) => $c['kind'] !== 'keep'));
 
         if ($plan['creating']) {
@@ -112,8 +143,14 @@ class Structure
                     foreach ($specs as $spec) {
                         self::column($t, $spec);
                         if ($spec['unique']) {
-                            $t->unique($spec['name'], self::uniqueIndex($table, $spec['name']));
+                            $t->unique(self::uniqueColumns($specs, $spec['name']), self::uniqueIndex($table, $spec['name']));
                         }
+                    }
+                    if (isset($specs['company_id']['own'])) {
+                        $t->index('company_id');
+                    }
+                    if (isset($specs['src_meta_id']['own'], $specs['src_record_id']['own'])) {
+                        $t->index(['src_meta_id', 'src_record_id']);
                     }
                     $t->timestamps();
                 });
@@ -122,7 +159,11 @@ class Structure
                 abort(422, __('The table could not be made: :error', ['error' => self::reason($e)]));
             }
             MetaStructure::create(['meta_id' => $meta->id, 'table_name' => $table, 'columns' => $specs, 'applied_at' => now(), 'applied_by' => $user?->id]);
-            $screens = $makeScreens ? self::screens($meta, $specs, $user) : ['grid_id' => null, 'form_id' => null];
+            if ($meta->isModel()) {
+                self::buttons($meta, $meta);
+            }
+            self::claimWorkflow($workflow, $table);
+            $screens = $makeScreens && ! $meta->isModel() ? self::screens($meta, $specs, $user) : ['grid_id' => null, 'form_id' => null];
 
             return ['changes' => $done] + $screens;
         }
@@ -133,16 +174,25 @@ class Structure
             $spec = $specs[$change['column']];
             $before = $applied[$spec['name']] ?? null;
             try {
-                Schema::table($table, function (Blueprint $t) use ($spec, $change) {
+                Schema::table($table, function (Blueprint $t) use ($spec, $change, $applied, $table) {
                     $column = self::column($t, $spec);
                     if ($change['kind'] === 'change') {
                         $column->change();
+                    } elseif ($spec['name'] === 'company_id' && isset($spec['own'])) {
+                        // From now on a unique value is one within its company.
+                        $t->index('company_id');
+                        foreach (array_filter($applied, fn (array $c) => $c['unique'] ?? false) as $name => $c) {
+                            $t->dropUnique(self::uniqueIndex($table, $name));
+                            $t->unique(['company_id', $name], self::uniqueIndex($table, $name));
+                        }
+                    } elseif ($spec['name'] === 'src_record_id' && isset($spec['own'], $applied['src_meta_id']['own'])) {
+                        $t->index(['src_meta_id', 'src_record_id']);
                     }
                 });
                 $wasUnique = $change['kind'] === 'change' && ($before['unique'] ?? false);
                 if ($spec['unique'] !== $wasUnique) {
                     Schema::table($table, fn (Blueprint $t) => $spec['unique']
-                        ? $t->unique($spec['name'], self::uniqueIndex($table, $spec['name']))
+                        ? $t->unique(self::uniqueColumns($applied, $spec['name']), self::uniqueIndex($table, $spec['name']))
                         : $t->dropUnique(self::uniqueIndex($table, $spec['name'])));
                 }
             } catch (Throwable $e) {
@@ -151,7 +201,10 @@ class Structure
             }
             $applied[$spec['name']] = $spec;
         }
+        // A status_id made for a workflow before models had their own columns is one of them now.
+        $applied = array_replace($applied, $own);
         $owned->update(['columns' => $applied, 'applied_at' => now(), 'applied_by' => $user?->id]);
+        self::claimWorkflow($workflow, $table);
 
         return ['changes' => $done, 'grid_id' => null, 'form_id' => null];
     }
@@ -175,10 +228,57 @@ class Structure
         ];
     }
 
+    /** A model's table: the one it made, else its code. */
+    public static function modelTable(?int $metaId, string $code): string
+    {
+        return ($metaId ? MetaStructure::where('meta_id', $metaId)->value('table_name') : null) ?? strtolower(trim($code));
+    }
+
     /** @return list<MetaParam> the structure's own params (not nested ones), in order */
     private static function params(Meta $meta): array
     {
-        return $meta->params()->whereNull('parent_id')->orderBy('order_number')->orderBy('id')->get()->all();
+        return MetaParam::inFormOrder($meta->params()->topLevel()->when($meta->isModel(), fn ($q) => $q->whereNotIn('data_type', ['detail', 'subgrid', Connections::TYPE]))->orderBy('order_number')->orderBy('id')->get())->all();
+    }
+
+    /** The workflow a model's records move through: its ref_meta_id. */
+    private static function workflow(Meta $meta): ?Meta
+    {
+        return $meta->isModel() && $meta->ref_meta_id
+            ? Meta::whereKey($meta->ref_meta_id)->whereHas('type', fn ($q) => $q->where('code', 'workflow'))->first()
+            : null;
+    }
+
+    /**
+     * A model's own columns (ModelColumns), but for those its table already has from a param of the
+     * same name: they stay plain columns, with what people put in them.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function ownSpecs(Meta $meta, ?MetaStructure $owned): array
+    {
+        if (! $meta->isModel()) {
+            return [];
+        }
+        $params = collect(self::params($meta))->map(fn (MetaParam $p) => self::spec($p)['name'])->all();
+
+        return array_filter(ModelColumns::specs(), function (array $spec) use ($owned, $params) {
+            $applied = $owned?->columns[$spec['name']] ?? null;
+
+            return ! $applied || ($applied['own'] ?? false) || ($spec['name'] === 'status_id' && $applied['type'] === 'integer' && ! in_array('status_id', $params, true));
+        });
+    }
+
+    /** @return string|list<string> what a unique index is over: with the company where each has its own records */
+    private static function uniqueColumns(array $specs, string $name): string|array
+    {
+        return isset($specs['company_id']['own']) ? ['company_id', $name] : $name;
+    }
+
+    private static function claimWorkflow(?Meta $workflow, string $table): void
+    {
+        if ($workflow && trim((string) $workflow->table_name) === '') {
+            $workflow->update(['table_name' => $table]);
+        }
     }
 
     /** @return list<string> why a new table cannot have this name */
@@ -227,7 +327,7 @@ class Structure
             $problems[] = __(':count rows have no ":column". Fill them in before making it required.', ['count' => $empty, 'column' => $name]);
         }
         if ($spec['unique'] && ! ($before['unique'] ?? false)) {
-            $twice = DB::table($table)->whereNotNull($name)->groupBy($name)->havingRaw('COUNT(*) > 1')->select($name)->get()->count();
+            $twice = DB::table($table)->whereNotNull($name)->groupBy(ModelColumns::byCompany($table) ? ['company_id', $name] : $name)->havingRaw('COUNT(*) > 1')->select($name)->get()->count();
             if ($twice) {
                 $problems[] = __(':count values of ":column" are used more than once. Make them unique first.', ['count' => $twice, 'column' => $name]);
             }
@@ -328,18 +428,29 @@ class Structure
                 }
             }
 
-            // The grid's toolbar: Add, and Edit/Delete on the picked row (also on each row).
-            $buttons = [
-                ['action' => 'add', 'label' => 'Add', 'icon_cls' => 'plus', 'needs_row' => false, 'show_in_row' => false],
-                ['action' => 'edit', 'label' => 'Edit', 'icon_cls' => 'edit', 'needs_row' => true, 'show_in_row' => true, 'json_config' => ['params' => ['id' => 'id']]],
-                ['action' => 'delete', 'label' => 'Delete', 'icon_cls' => 'trash', 'needs_row' => true, 'show_in_row' => true, 'json_config' => ['params' => ['id' => 'id']]],
-            ];
-            foreach ($buttons as $i => $button) {
-                MetaAction::create($button + ['grid_meta_id' => $grid->id, 'form_meta_id' => $form->id, 'show_in_toolbar' => true, 'order_number' => $i + 1]);
-            }
+            self::buttons($grid, $form);
 
             return ['grid_id' => $grid->id, 'form_id' => $form->id];
         });
+    }
+
+    /** The grid's toolbar: Add, and Edit/Delete on the picked row (also on each row); a model also imports. */
+    private static function buttons(Meta $grid, Meta $form): void
+    {
+        if (MetaAction::where('grid_meta_id', $grid->id)->exists()) {
+            return;
+        }
+        $buttons = [
+            ['action' => 'add', 'label' => 'Add', 'icon_cls' => 'plus', 'needs_row' => false, 'show_in_row' => false],
+            ['action' => 'edit', 'label' => 'Edit', 'icon_cls' => 'edit', 'needs_row' => true, 'show_in_row' => true, 'json_config' => ['params' => ['id' => 'id']]],
+            ['action' => 'delete', 'label' => 'Delete', 'icon_cls' => 'trash', 'needs_row' => true, 'show_in_row' => true, 'json_config' => ['params' => ['id' => 'id']]],
+        ];
+        if ($grid->isModel()) {
+            $buttons[] = ['action' => 'import', 'label' => 'Import', 'icon_cls' => 'upload', 'needs_row' => false, 'show_in_row' => false];
+        }
+        foreach ($buttons as $i => $button) {
+            MetaAction::create($button + ['grid_meta_id' => $grid->id, 'form_meta_id' => $form->id, 'show_in_toolbar' => true, 'order_number' => $i + 1]);
+        }
     }
 
     private static function freeCode(string $code): string

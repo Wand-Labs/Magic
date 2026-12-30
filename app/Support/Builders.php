@@ -54,7 +54,7 @@ class Builders
         self::checkLinks($user, array_filter([$data['ref_meta_id'] ?? null, ...self::linkedIds($data['json_config'] ?? null)]), 'ref_meta_id');
     }
 
-    /** A button: never a stage query, and its form and get only metas the builder may open. */
+    /** A button: never a stage query or an outside service, and its form and get only metas the builder may open. */
     public static function checkAction(User $user, array $data): void
     {
         if ($user->isAdmin()) {
@@ -62,6 +62,9 @@ class Builders
         }
         if (($data['action'] ?? null) === 'stage_query') {
             self::refuse('action', __('Only administrators can add a button that runs a stage query.'));
+        }
+        if (($data['action'] ?? null) === 'service' || ! empty($data['json_config']['service'])) {
+            self::refuse('action', __('Only administrators can add a button that uses an outside service.'));
         }
         self::checkLinks($user, array_filter([$data['form_meta_id'] ?? null, $data['get_meta_id'] ?? null]), 'form_meta_id');
     }

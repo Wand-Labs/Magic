@@ -14,7 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * A form's process flow, for the builder: its steps (meta_process_workflow) with their
+ * A form's or model's process flow, for the builder: its steps (meta_process_workflow) with their
  * behaviours and canvas spots, and the transitions between them. Saved whole, like a page's layout.
  */
 class ProcessFlowController extends Controller
@@ -23,7 +23,7 @@ class ProcessFlowController extends Controller
     public function show(Request $request, Meta $meta): JsonResponse
     {
         Access::requireAdmin($request->user());
-        $this->requireForm($meta);
+        $this->requireFlow($meta);
 
         return response()->json($this->flow($meta));
     }
@@ -35,7 +35,7 @@ class ProcessFlowController extends Controller
     public function ports(Request $request, Meta $meta): JsonResponse
     {
         Access::requireAdmin($request->user());
-        $this->requireForm($meta);
+        $this->requireFlow($meta);
 
         $ids = array_filter(array_map('intval', explode(',', (string) $request->query('ids'))));
         $metas = Meta::with('type')->whereIn('id', [...$ids, $meta->id])->get();
@@ -55,16 +55,16 @@ class ProcessFlowController extends Controller
     public function save(Request $request, Meta $meta): JsonResponse
     {
         Access::requireAdmin($request->user());
-        $this->requireForm($meta);
+        $this->requireFlow($meta);
 
         $data = $request->validate([
             'steps' => ['present', 'array'],
             'steps.*.key' => ['required', 'string', 'distinct'],
             'steps.*.process_id' => ['required', 'integer', function (string $attribute, mixed $value, Closure $fail) use ($meta) {
                 if ((int) $value === $meta->id) {
-                    $fail('A form cannot run itself.');
+                    $fail('A form or model cannot run itself.');
                 } elseif (! Meta::whereKey($value)->whereHas('type', fn ($q) => $q->whereIn('code', ProcessFlow::STEP_TYPES))->exists()) {
-                    $fail('Pick a form, a stage query or a get.');
+                    $fail('Pick a form, a model, a stage query or a get.');
                 }
             }],
             'steps.*.x' => ['nullable', 'integer', 'min:0', 'max:20000'],
@@ -136,9 +136,9 @@ class ProcessFlowController extends Controller
         ];
     }
 
-    private function requireForm(Meta $meta): void
+    private function requireFlow(Meta $meta): void
     {
         $meta->loadMissing('type');
-        abort_unless($meta->type?->code === 'form', 422, 'Only forms have process flows.');
+        abort_unless(in_array($meta->type?->code, ['form', 'model'], true), 422, 'Only forms and models have process flows.');
     }
 }

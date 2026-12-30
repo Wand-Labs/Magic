@@ -10,24 +10,30 @@ use App\Support\Autonumber;
 use App\Support\Builders;
 use App\Support\Criteria;
 use App\Support\DateLimit;
+use App\Support\FieldRules;
 use App\Support\FilterLookups;
 use App\Support\Formula;
 use App\Support\GridReuse;
+use App\Support\ModelColumns;
 use App\Support\QuickColumns;
+use App\Support\SecretFields;
 use App\Support\Translations;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 class MetaParamController extends Controller
 {
     /**
-     * GET /metas/{meta}/params?effective=1
+     * GET /metas/{meta}/params?effective=1&layout=1
      * Returns the rows of one meta as a nested tree (roots first, children inside). With
      * effective, a datagrid that reuses another gets the params it shows with: its bases'
-     * merged with its own (GridReuse). Without it, only its own, as the builder edits them.
+     * merged with its own (GridReuse). Without it, only its own, as the builder edits them. With
+     * layout, a form's sections, tabs… (MetaParam::LAYOUT) come too, their fields inside; without
+     * it their fields are listed as if at the top.
      */
     public function index(Request $request, Meta $meta): JsonResponse
     {
@@ -35,10 +41,21 @@ class MetaParamController extends Controller
 
         $rows = $request->boolean('effective') && GridReuse::reuses($meta)
             ? GridReuse::params($meta)
-            : MetaParam::where('main_meta_id', $meta->id)
+            : MetaParam::withLayout()->where('main_meta_id', $meta->id)
                 ->with('links')
                 ->orderBy('order_number')
                 ->get();
+        // What a model's server fills in (ModelColumns): grids can show it, forms have nothing to ask.
+        if ($meta->isModel() && ($managed = ModelColumns::of((string) $meta->table_name))) {
+            $rows->whereIn('field_path', ['created_at', 'updated_at', ...$managed])->each(fn (MetaParam $p) => $p->setAttribute('is_managed', true));
+        }
+        if (! $request->boolean('layout')) {
+            $layouts = $rows->where('data_type', MetaParam::LAYOUT)->pluck('id')->all();
+            if ($layouts) {
+                $rows = MetaParam::inFormOrder($rows->where('data_type', '<>', MetaParam::LAYOUT)->values())
+                    ->each(fn (MetaParam $p) => in_array($p->parent_id, $layouts, true) ? $p->setAttribute('parent_id', null) : null);
+            }
+        }
 
         // A filter without a lookup or list of its own picks with its form field's (filter_as).
         foreach (FilterLookups::borrowed($meta, $rows) as $field => $formField) {
@@ -132,6 +149,7 @@ class MetaParamController extends Controller
             'param_name' => ['sometimes', 'string', 'max:255'],
             'column_path' => ['nullable', 'string', 'max:255'],
             'label_name' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:1000'],
             'data_type' => ['sometimes', 'string', 'max:50'],
             'data_mask' => ['nullable', 'string', 'max:255'],
             'render_type' => ['nullable', 'string', 'max:50'],
@@ -167,6 +185,7 @@ class MetaParamController extends Controller
             'value_field' => ['nullable', 'string', 'max:255'],
             'is_label' => ['sometimes', 'boolean'],
             'is_parent' => ['sometimes', 'boolean'],
+            'config' => ['nullable', 'string', 'max:191', 'regex:/^[A-Za-z0-9_.-]+$/'],
         ]);
 
         // A row can't point at itself as its parent, and no row can be placed under its own descendant.
@@ -176,7 +195,30 @@ class MetaParamController extends Controller
             }
         }
 
+        // Only a form without a table keeps settings, and they are read by scripts: never a password.
+        if (filled($data['config'] ?? null)) {
+            abort_unless($owner->type?->code === 'form' && blank($owner->table_name), 422, __('Only the fields of a form with no table can keep a setting.'));
+            abort_if(($data['render_type'] ?? $current?->render_type) === SecretFields::RENDER_TYPE, 422, __('A secret field cannot keep a setting: scripts can read settings.'));
+        }
+
+        // What lays a form out: sections, tabs… Only a form or model draws them.
+        if (($data['data_type'] ?? $current?->data_type) === MetaParam::LAYOUT) {
+            abort_unless(in_array($owner->type?->code, ['form', 'model'], true), 422, __('Only a form or model has sections, tabs, a sidebar or columns.'));
+            abort_unless(in_array($data['render_type'] ?? $current?->render_type, MetaParam::LAYOUTS, true), 422, __('Pick what it draws: a section, tabs, a sidebar or columns.'));
+        }
+
+        // A multiselect picks records through its line form's lookup.
+        $type = $data['data_type'] ?? $current?->data_type;
+        if ($type === 'detail' && (array_key_exists('render_type', $data) ? $data['render_type'] : $current?->render_type) === MetaParam::MULTISELECT) {
+            $lines = array_key_exists('ref_meta_id', $data) ? $data['ref_meta_id'] : $current?->ref_meta_id;
+            $foreignKey = (array_key_exists('json_config', $data) ? $data['json_config'] : $current?->json_config)['foreign_key'] ?? '';
+            if (! $lines || ! MetaParam::where('main_meta_id', $lines)->where('is_select', true)->whereNotNull('ref_meta_id')->where('field_path', '<>', $foreignKey)->exists()) {
+                throw ValidationException::withMessages(['ref_meta_id' => __('Pick a form or model that has a lookup field: a multiselect picks its records.')]);
+            }
+        }
+
         $problem = Autonumber::problem($data['json_config']['autonumber'] ?? null);
+        $problem ??= FieldRules::problem($data['json_config']['rules'] ?? null);
         // A detail's criteria (when a save takes it) must at least read.
         if ($problem === null && isset($data['json_config']['criteria'])) {
             try {
@@ -236,7 +278,7 @@ class MetaParamController extends Controller
             if ($id === $ancestorId) {
                 return true;
             }
-            $id = MetaParam::whereKey($id)->value('parent_id');
+            $id = MetaParam::withLayout()->whereKey($id)->value('parent_id');
         }
 
         return false;

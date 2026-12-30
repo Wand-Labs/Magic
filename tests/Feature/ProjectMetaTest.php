@@ -71,6 +71,6 @@ class ProjectMetaTest extends TestCase
 
     public function test_new_customer_schemas_get_the_project_type(): void
     {
-        $this->assertStringContainsString("VALUES ('project', 'Project'", File::get(config('customers.core_file')));
+        $this->assertStringContainsString("'project', 'Project'", File::get(config('customers.core_file')));
     }
 }

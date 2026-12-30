@@ -10,23 +10,32 @@ use App\Models\User;
 use App\Models\WfmStatus;
 use App\Support\Access;
 use App\Support\Autonumber;
+use App\Support\ChartQuery;
+use App\Support\Connections;
 use App\Support\Consolidate;
 use App\Support\Contents;
 use App\Support\Criteria;
 use App\Support\DbDialect;
 use App\Support\Documents;
+use App\Support\FieldRules;
 use App\Support\FilterLookups;
 use App\Support\Formula;
 use App\Support\GeneralLedger;
 use App\Support\GridReuse;
+use App\Support\Integrations\Integrations;
+use App\Support\IntegrationTables;
 use App\Support\MetaSettings;
+use App\Support\ModelColumns;
 use App\Support\NamedSql;
 use App\Support\Notifier;
 use App\Support\ParamRules;
 use App\Support\ProcessFlow;
 use App\Support\QueryDesign;
+use App\Support\RecordChecks;
 use App\Support\RecordLog;
+use App\Support\SecretFields;
 use App\Support\SessionValues;
+use App\Support\UserSettings;
 use App\Support\Xlsx;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
@@ -39,6 +48,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -63,7 +73,7 @@ class MetaDataController extends Controller
     private ?int $copyOf = null;
 
     /** Field types a default value never fills: their values are files, lines or drawn. */
-    private const NO_DEFAULT_TYPES = ['detail', 'subgrid', 'signature', 'document', 'singlefile', 'multifile', 'gl'];
+    private const NO_DEFAULT_TYPES = ['detail', 'subgrid', 'signature', 'document', 'singlefile', 'multifile', 'connector', 'gl'];
 
     public const BLOCKED_TABLES = [
         'users', 'password_reset_tokens', 'sessions', 'personal_access_tokens',
@@ -72,11 +82,14 @@ class MetaDataController extends Controller
         'roles', 'user_roles', 'meta_permissions', 'wfm_status_permissions', 'user_notifications',
         'wfm_status', 'wfm_transition', 'wfm_status_log', 'widgets', 'schedules', 'meta_schedules', 'autonumbers',
         'meta_process_workflow', 'meta_process_transition', 'meta_process_behaviour', 'meta_versions', 'meta_structures',
-        'meta_meta_map', 'meta_notification_map',
+        'meta_meta_map', 'meta_notification_map', 'meta_pivots', 'meta_saved_views',
     ];
 
+    /** Filled in by the integrations (IntegrationTables, Banks) and connector fields (Connections): metas only read them. */
+    public const READ_ONLY_TABLES = ['integrations', 'bank_transactions', 'meta_record_map'];
+
     /** Meta types that read records. A report prints one record, with its details' lines. */
-    private const DATA_TYPES = ['datagrid', 'form', 'calendar', 'gantt', 'statement', 'report', 'map'];
+    private const DATA_TYPES = ['datagrid', 'form', 'calendar', 'gantt', 'statement', 'report', 'map', 'model'];
 
     /** A statement shows every row up to this many; past it, it says to narrow the filters. */
     public const STATEMENT_ROWS = 5000;
@@ -99,12 +112,13 @@ class MetaDataController extends Controller
      * text contains, dates on that day, everything else equal. Until every
      * is_mandatory_criteria filter has a value, no rows come back and missing_filters says
      * which are needed. search matches the text criteria; from/to (dates) keep the records
-     * whose json_config start_field..end_field span overlaps [from, to).
+     * whose json_config start_field..end_field span overlaps [from, to). view (a model's
+     * calendar, gantt or map) says whose settings place them.
      */
     public function index(Request $request, Meta $meta): JsonResponse
     {
         Access::requireRecords($request->user(), $meta);
-        $perPage = min(max((int) $request->query('per_page', 20), 1), self::maxPerPage($meta));
+        $perPage = min(max((int) $request->query('per_page', 20), 1), self::maxPerPage($meta, $request));
         $source = $this->source($meta);
 
         [$query, $missing] = $this->filtered($request, $meta, $source);
@@ -130,7 +144,7 @@ class MetaDataController extends Controller
         }
 
         $page = $this->read(fn () => $query->paginate($perPage))->toArray();
-        $page['data'] = $this->withFiles($meta, $page['data'], $source['key']);
+        $page['data'] = $this->withFiles($request, $meta, $page['data'], $source['key']);
         if ($tree) {
             $page['data'] = $this->withChildCounts($page['data'], $tree, $parent, $source['key']);
         }
@@ -161,14 +175,18 @@ class MetaDataController extends Controller
         }, $rows);
     }
 
-    /** Rows with the files of the meta's singlefile, multifile and document fields (see Contents). */
-    private function withFiles(Meta $meta, array $rows, string $key = 'id'): array
+    /** Rows with the files of the meta's file fields (see Contents) and the records its connector fields connect. */
+    private function withFiles(Request $request, Meta $meta, array $rows, string $key = 'id'): array
     {
         // A grid reusing another shows the files of its origin's file fields too.
         $origin = GridReuse::origin($meta);
         $params = Contents::params($meta, true)->merge($origin === $meta ? [] : Contents::params($origin, true))->unique('field_path')->values();
 
-        return Contents::attach($origin->table_name, $params, $rows, $key);
+        $fields = $origin === $meta ? MetaParam::where('main_meta_id', $meta->id)->get() : GridReuse::params($meta);
+
+        $rows = Contents::attach($origin->table_name, $params, SecretFields::hide($fields, $origin->table_name, $rows), $key);
+
+        return Connections::attach($origin->table_name, $fields->where('data_type', Connections::TYPE)->whereNotNull('ref_meta_id'), $rows, $key, $request->user());
     }
 
     /** A facet lists up to this many values, the most common first. */
@@ -209,6 +227,137 @@ class MetaDataController extends Controller
         }
 
         return response()->json((object) $facets);
+    }
+
+    /** A pivot shows up to this many rows (it then says there are more) and refuses more columns than this. */
+    public const PIVOT_ROWS = 500;
+
+    public const PIVOT_COLUMNS = 100;
+
+    public const PIVOT_AGGS = ['count', 'sum', 'avg', 'min', 'max', 'show'];
+
+    /**
+     * GET /metas/{meta}/pivot?rows[]=&cols[]=&agg=&value=&search=&filter[field]=&scope[field]=
+     *
+     * Every record the grid's filters leave, grouped by the fields the user picked: down the
+     * rows, across the columns. A date field may be grouped by period (needed_by:month). agg is
+     * count (of records), sum, avg, min, max, or show: the value itself, with how many different
+     * ones a cell has. Totals are worked out from the records, so an average's total is right.
+     *
+     * @return JsonResponse {rows: [{key: [], value, different}], cols: (as rows), cells: [[row, col, value, different]], total, labels: {field: {value: name}} of lookups, truncated, missing_filters}
+     */
+    public function pivot(Request $request, Meta $meta): JsonResponse
+    {
+        Access::requireRecords($request->user(), $meta);
+        $data = $request->validate([
+            'rows' => ['sometimes', 'array', 'max:4'],
+            'rows.*' => ['string', 'distinct'],
+            'cols' => ['sometimes', 'array', 'max:3'],
+            'cols.*' => ['string', 'distinct'],
+            'agg' => ['required', Rule::in(self::PIVOT_AGGS)],
+            'value' => ['required_unless:agg,count', 'nullable', 'string'],
+        ]);
+        $source = $this->source($meta);
+        [$query, $missing] = $this->filtered($request, $meta, $source);
+        $empty = ['rows' => [], 'cols' => [], 'cells' => [], 'total' => null, 'labels' => (object) [], 'truncated' => false, 'missing_filters' => $missing];
+        if ($missing->isNotEmpty()) {
+            return response()->json($empty);
+        }
+
+        $secret = SecretFields::of($source['params'], $source['table']);
+        $column = function (string $field) use ($source, $secret): string {
+            abort_unless(in_array($field, $source['columns'], true) && ! in_array($field, $secret, true), 422, __('":field" is not a column of this grid.', ['field' => $field]));
+
+            return $field;
+        };
+        $group = function (string $picked) use ($query, $column, $source): string {
+            [$field, $bucket] = array_pad(explode(':', $picked, 2), 2, null);
+            $column($field);
+            if ($bucket === null) {
+                return $query->getGrammar()->wrap($field);
+            }
+            $type = $source['params']->firstWhere('field_path', $field)?->data_type;
+            abort_unless(in_array($bucket, ['day', 'week', 'month', 'quarter', 'year'], true) && in_array($type, ['date', 'datetime'], true), 422, __('":field" cannot be grouped by :period.', ['field' => $field, 'period' => $bucket]));
+
+            return ChartQuery::bucket($query, $field, $bucket);
+        };
+        $rows = array_map($group, array_values($data['rows'] ?? []));
+        $cols = array_map($group, array_values($data['cols'] ?? []));
+
+        $agg = $data['agg'];
+        $number = in_array($agg, ['count', 'sum', 'avg'], true);
+        $select = 'COUNT(*) AS v';
+        if ($agg !== 'count') {
+            $param = $source['params']->firstWhere('field_path', $column($data['value']));
+            abort_if($number && ! in_array($param?->data_type, ['integer', 'decimal'], true), 422, __('Only numbers can be added up or averaged.'));
+            $value = $query->getGrammar()->wrap($data['value']);
+            // PostgreSQL has no smallest or largest boolean.
+            $value = $param?->data_type === 'boolean' ? "CASE WHEN {$value} THEN 1 WHEN NOT {$value} THEN 0 END" : $value;
+            $select = $agg === 'show' ? "MIN({$value}) AS v, COUNT(DISTINCT {$value}) AS n" : strtoupper($agg)."({$value}) AS v";
+        }
+
+        $run = function (array $by, int $limit) use ($query, $select): Collection {
+            $names = array_map(fn (string $sql, int $i) => "{$sql} AS g{$i}", $by, array_keys($by));
+
+            return $this->read(function () use ($query, $select, $by, $names, $limit) {
+                $grouped = DB::query()->fromSub(clone $query, 'f')->selectRaw(implode(', ', [...$names, $select]));
+                foreach ($by as $sql) {
+                    $grouped->groupByRaw($sql)->orderByRaw($sql);
+                }
+
+                return $grouped->limit($limit)->get();
+            });
+        };
+        $shown = fn (object $r) => $number ? ChartQuery::number($r->v) : $r->v;
+        $keyOf = fn (object $r, int $from, int $count) => array_map(fn (int $i) => $r->{"g{$i}"}, $count ? range($from, $from + $count - 1) : []);
+        $head = fn (Collection $found, int $count) => $found->map(fn (object $r) => ['key' => $keyOf($r, 0, $count), 'value' => $shown($r), 'different' => (int) ($r->n ?? 1)])->values();
+
+        $columns = $cols ? $run($cols, self::PIVOT_COLUMNS + 1) : collect();
+        abort_if($columns->count() > self::PIVOT_COLUMNS, 422, __('More than :count columns. Put that field in the rows, group a date by month or year, or filter the records.', ['count' => self::PIVOT_COLUMNS]));
+        $lines = $rows ? $run($rows, self::PIVOT_ROWS + 1) : collect();
+        $truncated = $lines->count() > self::PIVOT_ROWS;
+        $lines = $lines->take(self::PIVOT_ROWS);
+
+        $cells = [];
+        if ($rows && $cols) {
+            $rowAt = $lines->map(fn (object $r) => json_encode($keyOf($r, 0, count($rows))))->flip();
+            $colAt = $columns->map(fn (object $r) => json_encode($keyOf($r, 0, count($cols))))->flip();
+            // In the rows' order, so the limit only leaves out cells of rows that are not shown.
+            foreach ($run([...$rows, ...$cols], self::PIVOT_ROWS * self::PIVOT_COLUMNS) as $r) {
+                $row = $rowAt[json_encode($keyOf($r, 0, count($rows)))] ?? null;
+                $col = $colAt[json_encode($keyOf($r, count($rows), count($cols)))] ?? null;
+                if ($row !== null && $col !== null) {
+                    $cells[] = [$row, $col, $shown($r), (int) ($r->n ?? 1)];
+                }
+            }
+        }
+
+        // The names of the looked-up records, however many the lookup has.
+        $labels = [];
+        $named = function (string $field, Collection $values) use (&$labels, $source): void {
+            $param = $source['params']->firstWhere('field_path', $field);
+            $names = $param ? self::lookupNames($param, $values->map(fn (mixed $v) => (object) [$field => $v])) : [];
+            if ($names) {
+                $labels[$field] = ($labels[$field] ?? []) + $names;
+            }
+        };
+        foreach ([[$data['rows'] ?? [], $lines], [$data['cols'] ?? [], $columns]] as [$fields, $found]) {
+            foreach (array_values($fields) as $i => $field) {
+                $named($field, $found->pluck("g{$i}"));
+            }
+        }
+        if ($agg === 'show') {
+            $named($data['value'], $lines->pluck('v')->merge($columns->pluck('v'))->merge(array_column($cells, 2)));
+        }
+
+        return response()->json([
+            'rows' => $head($lines, count($rows)),
+            'cols' => $head($columns, count($cols)),
+            'cells' => $cells,
+            'total' => $shown($run([], 1)->first()),
+            'labels' => (object) array_map(fn (array $names) => (object) $names, $labels),
+            'truncated' => $truncated,
+        ] + $empty);
     }
 
     /**
@@ -355,7 +504,7 @@ class MetaDataController extends Controller
         abort_if($rows->count() > self::EXPORT_ROWS, 422, 'More than '.number_format(self::EXPORT_ROWS).' records match. Narrow the filters and export again.');
 
         $columns = $source['params']
-            ->filter(fn (MetaParam $p) => $p->is_show && ! $p->is_primary && ! in_array($p->data_type, ['detail', 'subgrid', 'signature'], true) && in_array($p->field_path, $source['columns'], true))
+            ->filter(fn (MetaParam $p) => $p->is_show && ! $p->is_primary && $p->render_type !== SecretFields::RENDER_TYPE && ! in_array($p->data_type, ['detail', 'subgrid', 'signature'], true) && in_array($p->field_path, $source['columns'], true))
             ->values();
 
         // A workflow's statuses read as their names; a grid that doesn't list status_id gets it last.
@@ -423,6 +572,16 @@ class MetaDataController extends Controller
         }
 
         return $names;
+    }
+
+    /**
+     * The records a request's search, filters and scope leave (see filtered), for a model's chart.
+     *
+     * @return array{0: ?Builder, 1: Collection<int, string>}
+     */
+    public function records(Request $request, Meta $meta): array
+    {
+        return $this->filtered($request, $meta, $this->source($meta));
     }
 
     /**
@@ -498,8 +657,10 @@ class MetaDataController extends Controller
             };
         }
 
-        $this->inRange($query, $meta, $source['columns'], $request->query('from'), $request->query('to'));
-        $this->onMap($query, $meta, $source['columns']);
+        $this->inRange($query, self::viewConfig($request, $meta, $source), $source['columns'], $request->query('from'), $request->query('to'));
+        if (self::viewType($meta, $request) === 'map') {
+            $this->onMap($query, self::viewConfig($request, $meta, $source), $source['columns']);
+        }
 
         return [$query, collect()];
     }
@@ -507,12 +668,16 @@ class MetaDataController extends Controller
     /**
      * GET /metas/{meta}/fill?params[name]=value
      * Runs a get meta's query with these named parameters (plus :user_id and :today) and
-     * returns its first row: the values a form opens with. No row gives {}.
+     * returns its first row: the values a form opens with. No row gives {}. A model gives its
+     * newest record with these values in its columns.
      */
     public function fill(Request $request, Meta $meta): JsonResponse
     {
         Access::require($request->user(), $meta, 'view');
         $meta->loadMissing('type');
+        if ($meta->isModel()) {
+            return $this->fillFromModel($request, $meta);
+        }
         abort_unless($meta->type?->code === 'get', 422, 'Only get metas fill forms.');
         $sql = trim((string) $meta->query_string);
         abort_if($sql === '', 422, 'This get meta has no query yet.');
@@ -521,6 +686,30 @@ class MetaDataController extends Controller
         $row = $this->read(fn () => DB::selectOne($sql, $bindings));
 
         return response()->json($row ?? (object) []);
+    }
+
+    private function fillFromModel(Request $request, Meta $meta): JsonResponse
+    {
+        Access::requireRecords($request->user(), $meta);
+        $source = $this->source($meta, true);
+        $values = $this->filters($request, 'params');
+        $unknown = array_diff(array_keys($values), $source['columns']);
+        abort_if($unknown !== [], 422, __('":field" is not a column of this model.', ['field' => implode(', ', $unknown)]));
+        // Nothing to look for, e.g. on a new record: no record, not just any.
+        if ($values === [] || in_array('', $values, true)) {
+            return response()->json((object) []);
+        }
+        // Encrypted, so they never match; refusing keeps them out of the query log too.
+        abort_if(array_intersect(array_keys($values), SecretFields::of($source['params'], $source['table'])) !== [], 422, __('A secret field cannot be searched.'));
+        $row = $this->read(fn () => $this->withoutHidden(DB::table($source['table'])->select($source['columns'])->where($values), $source, $request)
+            ->orderByDesc($source['key'])->first());
+
+        if (! $row) {
+            return response()->json((object) []);
+        }
+        $this->requireOwnRecord($request, $meta, (int) $row->{$source['key']});
+
+        return response()->json($this->withFiles($request, $meta, [$row], $source['key'])[0]);
     }
 
     /**
@@ -534,7 +723,7 @@ class MetaDataController extends Controller
         Access::requireRecords($request->user(), $meta);
         abort_unless($action->grid_meta_id === $meta->id && $action->action === 'consolidate', 404);
         $form = Meta::with('type')->find($action->form_meta_id);
-        abort_unless($form?->type?->code === 'form', 422, __('A consolidate button needs a form.'));
+        abort_unless($form?->type?->code === 'form' || $form?->isModel(), 422, __('A consolidate button needs a form.'));
         Access::require($request->user(), $form, 'create');
         $ids = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:500'], 'ids.*' => ['required', 'string', 'max:64']])['ids'];
 
@@ -567,6 +756,32 @@ class MetaDataController extends Controller
     }
 
     /**
+     * GET and PUT /metas/{meta}/connections/{action}/{id} {ids: [...]}
+     * What a connector button's row is connected to, and saving it (Connections). Connecting
+     * takes edit permission on the grid, and permission to see the records it connects.
+     */
+    public function connections(Request $request, Meta $meta, MetaAction $action, string $id): JsonResponse
+    {
+        Access::requireRecords($request->user(), $meta);
+        Access::require($request->user(), $meta, 'edit');
+        abort_unless($action->grid_meta_id === $meta->id && $action->action === 'connector', 404);
+        $target = Meta::find($action->form_meta_id) ?? abort(422, __('This button needs a meta to connect to.'));
+        Access::requireRecords($request->user(), $target);
+        $id = (int) $id;
+        $this->requireOwnRecord($request, $meta, $id);
+        $source = $this->source($meta, true);
+        abort_unless($this->withoutHidden(DB::table($source['table'])->where($source['key'], $id), $source, $request)->exists(), 404, 'Record not found.');
+
+        $button = Connections::forButton($target->id);
+        if ($request->isMethod('PUT')) {
+            $ids = $request->validate(['ids' => ['present', 'array', 'max:1000'], 'ids.*' => ['integer']])['ids'];
+            Connections::saveRecord(GridReuse::origin($meta), $source['table'], $id, $button, $ids, $request->user());
+        }
+
+        return response()->json(['records' => Connections::ofRecord($source['table'], $id, $button, $request->user()), 'display_as' => $button->display_as]);
+    }
+
+    /**
      * GET /metas/{meta}/autonumber?values[field]=value
      * The numbers a new record of this form would get now, by field, without taking them.
      * values are the form's current values, which pick the format (e.g. book_type_id).
@@ -583,11 +798,11 @@ class MetaDataController extends Controller
      * The most records one request may list: 100, more when the grid offers bigger page sizes
      * (json_config.page_sizes, up to 500), and NO_PAGES_MAX when it has no pages at all.
      */
-    private static function maxPerPage(Meta $meta): int
+    private static function maxPerPage(Meta $meta, Request $request): int
     {
         $config = $meta->json_config ?? [];
         // A map shows all its pins at once.
-        if (($config['pagination'] ?? true) === false || MetaSettings::typeCode($meta->type_id) === 'map') {
+        if (($config['pagination'] ?? true) === false || self::viewType($meta, $request) === 'map') {
             return self::NO_PAGES_MAX;
         }
         $sizes = array_intersect((array) ($config['page_sizes'] ?? []), self::PAGE_SIZE_CHOICES);
@@ -628,7 +843,8 @@ class MetaDataController extends Controller
         }
         $builtins = NamedSql::builtins($user);
         [$sql, $bindings, $tokens] = NamedSql::bind($source['query'], $builtins + $this->filters($request, 'scope'));
-        if (! array_intersect($tokens, array_diff(array_keys($builtins), ['today']))) {
+        // A setting is a preference, not whose record it is.
+        if (! array_filter(array_intersect($tokens, array_keys($builtins)), fn (string $name) => $name !== 'today' && ! str_starts_with($name, UserSettings::PREFIX))) {
             return;
         }
 
@@ -639,6 +855,9 @@ class MetaDataController extends Controller
     public function show(Request $request, Meta $meta, string $id): JsonResponse
     {
         Access::requireRecords($request->user(), $meta);
+        if ($settings = UserSettings::params($meta)) {
+            return $this->settings($request, $meta, $settings);
+        }
         $id = (int) $id;
         $this->requireOwnRecord($request, $meta, $id);
         $source = $this->source($meta, true);
@@ -646,7 +865,20 @@ class MetaDataController extends Controller
 
         abort_if(! $row, 404, 'Record not found.');
 
-        return response()->json($this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0]);
+        return response()->json($this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0]);
+    }
+
+    /** A settings form's values (UserSettings), whatever record id is asked for; $save keeps the ones sent first. */
+    private function settings(Request $request, Meta $meta, Collection $params, bool $save = false): JsonResponse
+    {
+        abort_unless($request->user() !== null, 401, 'Unauthenticated.');
+        if ($save) {
+            $data = $request->validate(ParamRules::for($params, 'config_user_value', 'id', unique: false));
+            $this->checkOptions($params, $data);
+            UserSettings::save($meta, $params, $data, $request->user());
+        }
+
+        return response()->json((object) UserSettings::shown($meta, $params, $request->user()));
     }
 
     /**
@@ -665,6 +897,9 @@ class MetaDataController extends Controller
     public function store(Request $request, Meta $meta): JsonResponse
     {
         Access::require($request->user(), $meta, 'create');
+        if ($settings = UserSettings::params($meta)) {
+            return $this->settings($request, $meta, $settings, true);
+        }
         $this->requireWritable($meta);
         $source = $this->source($meta, true);
         $all = $this->details($meta);
@@ -697,11 +932,12 @@ class MetaDataController extends Controller
         [$data, $lines] = $this->validated($request, $source, $details, null, ! $merges);
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), null, $this->copyOf);
+        $connections = Connections::validated($meta, $source['table'], $request->all(), $request->user(), null, $this->copyOf);
         $journal = GeneralLedger::validated($meta, $request->all());
-        $data += $this->timestamps($source['table'], true);
+        $data += $this->timestamps($source['table'], true, $request->user());
 
         // The forms of its process flow save in the same transaction: one refusing undoes all.
-        [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $journal, $meta, $request, $typedId) {
+        [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $meta, $request, $typedId) {
             $data = Autonumber::fill($source['table'], $source['params'], $data);
             if ($typedId !== null) {
                 DB::table($source['table'])->insert([$source['key'] => $typedId] + $data);
@@ -711,6 +947,7 @@ class MetaDataController extends Controller
             }
             $this->saveLines($source, $details, $lines, $id, $request->user());
             Contents::sync($meta, $source['table'], (int) $id, $files);
+            Connections::sync($meta, $source['table'], (int) $id, $connections, $request->user());
             GeneralLedger::sync($meta, $source['table'], (int) $id, $journal);
             if (RecordLog::enabled($meta)) {
                 RecordLog::write($meta, $source['table'], (int) $id, 'created', null, $this->tree($source, $all, (int) $id), $all, $request->user());
@@ -724,7 +961,7 @@ class MetaDataController extends Controller
         });
         Documents::keepFor($meta, $source['table'], (int) $id, $request->user());
 
-        $row = $this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), (int) $id)], $source['key'])[0];
+        $row = $this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), (int) $id)], $source['key'])[0];
         if ($ran) {
             $row->_processes = $ran;
         }
@@ -798,6 +1035,9 @@ class MetaDataController extends Controller
     public function update(Request $request, Meta $meta, string $id): JsonResponse
     {
         Access::require($request->user(), $meta, 'edit');
+        if ($settings = UserSettings::params($meta)) {
+            return $this->settings($request, $meta, $settings, true);
+        }
         $this->requireWritable($meta);
         $id = (int) $id;
         $this->requireOwnRecord($request, $meta, $id);
@@ -829,15 +1069,17 @@ class MetaDataController extends Controller
         [$data, $lines] = $this->validated($request, $source, $details, $id, ! $merges);
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines, $before, $id);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), $id, $this->copyOf);
+        $connections = Connections::validated($meta, $source['table'], $request->all(), $request->user(), $id, $this->copyOf);
         $journal = GeneralLedger::validated($meta, $request->all());
-        $data += $this->timestamps($source['table'], false);
+        $data += $this->timestamps($source['table'], false, $request->user());
 
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $all, $id) : null;
-        RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $journal, $id, $meta, $logged, $request, $before) {
+        RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $id, $meta, $logged, $request, $before) {
             $data = Autonumber::fillMissing($source['table'], $source['params'], $data, $before);
             DB::table($source['table'])->where($source['key'], $id)->update($data);
             $this->saveLines($source, $details, $lines, $id, $request->user());
             Contents::sync($meta, $source['table'], $id, $files);
+            Connections::sync($meta, $source['table'], $id, $connections, $request->user());
             GeneralLedger::sync($meta, $source['table'], $id, $journal);
             if ($logged !== null) {
                 RecordLog::write($meta, $source['table'], $id, 'updated', $logged, $this->tree($source, $all, $id), $all, $request->user());
@@ -846,7 +1088,7 @@ class MetaDataController extends Controller
         Notifier::recordChanged($source['table'], 'updated', $id, $request->user(), $before);
         Documents::keepFor($meta, $source['table'], $id, $request->user());
 
-        return response()->json($this->withFiles($meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), $id)], $source['key'])[0]);
+        return response()->json($this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), $id)], $source['key'])[0]);
     }
 
     /** DELETE /metas/{meta}/data/{id}. Its detail lines go with it, and its journal entry when the form has a gl field. */
@@ -868,6 +1110,7 @@ class MetaDataController extends Controller
             $deleted = DB::table($source['table'])->where($source['key'], $id)->delete();
             if ($deleted) {
                 Contents::forget($source['table'], $id);
+                Connections::forget($source['table'], $id);
                 GeneralLedger::forget($meta, $source['table'], $id);
             }
             if ($deleted && $logged !== null) {
@@ -973,7 +1216,8 @@ class MetaDataController extends Controller
 
     /**
      * Leaves out records sitting in a workflow status the user may not see. Applies when the
-     * table (or, for a query, its columns) has a status_id; records without a status stay.
+     * table (or, for a query, its columns) has a status_id; records without a status stay. A
+     * model's table gives only the current company's records.
      */
     private function withoutHidden($query, array $source, Request $request): mixed
     {
@@ -983,13 +1227,14 @@ class MetaDataController extends Controller
             $query->where(fn ($q) => $q->whereNull('status_id')->orWhereNotIn('status_id', $hidden));
         }
 
-        return $query;
+        return $source['table'] ? ModelColumns::forCompany($query, $source['table']) : $query;
     }
 
     /** A record with all its lines, as plain arrays, for the change log. */
     private function tree(array $source, array $details, int $id): array
     {
-        return json_decode(json_encode($this->withDetails($this->find($source, $id), $details, $id)), true);
+        // The record log keeps no secrets, not even encrypted.
+        return json_decode(json_encode(SecretFields::hide($source['params'], $source['table'], [$this->withDetails($this->find($source, $id), $details, $id)])[0]), true);
     }
 
     private function find(array $source, int $id): object
@@ -1002,36 +1247,47 @@ class MetaDataController extends Controller
 
     /**
      * A form's detail params: data_type "detail", ref_meta_id = the form describing one line,
-     * json_config.foreign_key = the line column pointing back at this record. Optionally
+     * json_config.foreign_key = the line column pointing back at this record. Without one, a
+     * model's record connects lines kept by a model through their src_meta_id and src_record_id
+     * (ModelColumns). Optionally
      * json_config.amount = [column, column] multiplied per line and summed into total_field.
      * json_config.one = true makes it one-to-one: at most one record points back, and it is
      * sent and returned as one object (or null) instead of a list of lines.
-     * json_config.criteria (see applicable()) decides when a save takes it.
+     * json_config.criteria and rules that hide it (see applicable()) decide when a save takes it.
+     * render_type multiselect is a list like any other, that the form draws as one field (Wand's
+     * MultiselectLines); a required one must have a line.
      * A line form can have details of its own (details), up to DETAIL_DEPTH levels;
      * $parents are the forms above, so a form can't be a line of itself.
      *
      * @param  list<int>  $parents
-     * @return array<int, array{field: string, one: bool, criteria: ?string, source: array, foreign_key: string, amount: ?array, total_field: ?string, details: array}>
+     * @return array<int, array{field: string, one: bool, criteria: ?string, rules: ?array, source: array, foreign_key: string, required: bool, by_source: bool, amount: ?array, total_field: ?string, details: array}>
      */
     private function details(Meta $meta, array $parents = []): array
     {
-        if (! in_array($meta->type?->code, ['form', 'report'], true)) {
+        if (! in_array($meta->type?->code, ['form', 'report', 'model'], true)) {
             return [];
         }
         $parents[] = $meta->id;
+        $model = ModelColumns::modelOf(trim((string) $meta->table_name));
 
-        return MetaParam::where('main_meta_id', $meta->id)->where('data_type', 'detail')->whereNotNull('ref_meta_id')
+        $details = MetaParam::where('main_meta_id', $meta->id)->where('data_type', 'detail')->whereNotNull('ref_meta_id')
             ->orderBy('order_number')->get()
             // json_config.view_only: lines a form script shows (fill()); never loaded, checked, saved or deleted here.
             ->reject(fn (MetaParam $param) => ($param->json_config['view_only'] ?? false) === true)
             ->values()
-            ->map(function (MetaParam $param) use ($parents) {
+            ->map(function (MetaParam $param) use ($parents, $model) {
                 $child = Meta::find($param->ref_meta_id);
                 $fk = $param->json_config['foreign_key'] ?? null;
+                $bySource = $model && $child && ($fk ?? '') === '' && ModelColumns::modelOf(trim((string) $child->table_name));
+                if ($bySource) {
+                    abort_unless(ModelColumns::hasSource(trim((string) $child->table_name)), 422, __('The lines of ":field" can\'t be connected yet: open ":model" and apply its table to the database.', ['field' => $param->field_path, 'model' => $child->name]));
+                    $fk = 'src_record_id';
+                }
                 abort_unless($child && is_string($fk), 422, __('The detail ":field" needs a line form and a foreign_key.', ['field' => $param->field_path]));
                 abort_if(in_array($child->id, $parents, true), 422, __('The detail ":field" uses a form that is already above it.', ['field' => $param->field_path]));
                 abort_if(count($parents) > self::DETAIL_DEPTH, 422, 'Lines can have lines only '.self::DETAIL_DEPTH.' levels deep.');
                 $source = $this->source($child, true);
+                abort_if(Integrations::ofTable($source['table']) !== null, 422, __('A connection to a service is changed in its own form, not in lines.'));
                 abort_unless(Schema::hasColumn($source['table'], $fk), 422, __('The detail ":field" points at a column that does not exist.', ['field' => $param->field_path]));
                 $amount = $param->json_config['amount'] ?? null;
 
@@ -1041,14 +1297,22 @@ class MetaDataController extends Controller
                     'meta' => $child,
                     'one' => ($param->json_config['one'] ?? false) === true,
                     'criteria' => is_string($param->json_config['criteria'] ?? null) ? $param->json_config['criteria'] : null,
+                    'rules' => $param->json_config['rules'] ?? null,
                     'source' => $source,
                     'foreign_key' => $fk,
-                    'where' => self::lineWhere($param, $source['table']),
+                    'required' => $param->is_required && $param->render_type === MetaParam::MULTISELECT,
+                    'by_source' => $bySource,
+                    'where' => ($bySource ? ['src_meta_id' => $model] : []) + self::lineWhere($param, $source['table']),
                     'amount' => self::amountColumns($amount, $source['columns']),
                     'total_field' => $param->json_config['total_field'] ?? null,
                     'details' => $this->details($child, $parents),
                 ];
             })->all();
+        // Two such details over the same rows would each delete the other's lines on a save.
+        $same = collect($details)->where('by_source', true)->duplicates(fn (array $d) => json_encode([$d['source']['table'], $d['where']]))->keys()->first();
+        abort_if($same !== null, 422, __('The detail ":field" keeps its lines in the same model as another detail. Give one of them a foreign_key.', ['field' => $details[$same]['field'] ?? '']));
+
+        return $details;
     }
 
     /**
@@ -1062,18 +1326,18 @@ class MetaDataController extends Controller
      */
     private function applicable(array $details, Request $request, ?object $before = null): array
     {
-        if (! array_filter(array_column($details, 'criteria'))) {
+        if (! array_filter(array_column($details, 'criteria')) && ! array_filter(array_column($details, 'rules'))) {
             return $details;
         }
         $user = $request->user();
         $app = (int) $request->input('_context.app_meta_id');
-        $sent = array_filter($request->except('_context'), fn ($v) => ! is_array($v));
+        $sent = FieldRules::vars($request->except('_context'));
         $vars = $sent + (array) $before + Criteria::userVars($user)
             + ['appMetaId' => $app && Access::can($user, $app, 'view') ? $app : null];
 
         return array_values(array_filter($details, function (array $detail) use ($vars) {
             try {
-                return Criteria::passes($detail['criteria'], $vars);
+                return Criteria::passes($detail['criteria'], $vars) && ! FieldRules::hidden($detail['rules'], $vars);
             } catch (InvalidArgumentException $e) {
                 abort(422, __('The criteria of ":field": :error', ['field' => $detail['field'], 'error' => $e->getMessage()]));
             }
@@ -1209,11 +1473,11 @@ class MetaDataController extends Controller
                 $line[$fk] = $id;
 
                 if ($lineId && in_array($lineId, $existing, true)) {
-                    DB::table($s['table'])->where($s['key'], $lineId)->update($line + $this->timestamps($s['table'], false));
+                    DB::table($s['table'])->where($s['key'], $lineId)->update($line + $this->timestamps($s['table'], false, $user));
                     $kept[] = $lineId;
                     $this->saveLines($s, $detail['details'], $subLines, $lineId, $user);
                 } else {
-                    $lineId = (int) DB::table($s['table'])->insertGetId($line + $this->timestamps($s['table'], true));
+                    $lineId = (int) DB::table($s['table'])->insertGetId($line + $this->timestamps($s['table'], true, $user));
                     $this->saveLines($s, $detail['details'], $subLines, $lineId, $user);
                     // A new line runs its line form's process flow, as saving that form would, in the same transaction.
                     ProcessFlow::run($detail['meta'], DB::table($s['table'])->where($s['key'], $lineId)->first(), $user);
@@ -1232,24 +1496,54 @@ class MetaDataController extends Controller
         }
     }
 
-    /** A map keeps only records that have a place (its location_field filled in). */
-    private function onMap($query, Meta $meta, array $columns): void
+    /** The meta's type, or for a model the view it is read for (?view=calendar, gantt or map). */
+    private static function viewType(Meta $meta, Request $request): ?string
     {
-        $location = $meta->json_config['location_field'] ?? null;
-        if (MetaSettings::typeCode($meta->type_id) !== 'map' || ! is_string($location) || ! in_array($location, $columns, true)) {
+        $type = MetaSettings::typeCode($meta->type_id);
+
+        return $type === 'model' && in_array($request->query('view'), ['calendar', 'gantt', 'map'], true) ? $request->query('view') : $type;
+    }
+
+    /**
+     * Which fields place the records of a calendar, gantt or map. A model keeps them per view
+     * (json_config.view_calendar…); left automatic, they are the first that fit, as the screens pick them.
+     *
+     * @return array<string, mixed>
+     */
+    private static function viewConfig(Request $request, Meta $meta, array $source): array
+    {
+        $config = $meta->json_config ?? [];
+        $view = self::viewType($meta, $request);
+        if ($view === 'model' || ! $meta->isModel()) {
+            return $config;
+        }
+        $dates = $source['params']->whereIn('data_type', ['date', 'datetime'])->pluck('field_path');
+
+        return ((array) ($config["view_{$view}"] ?? [])) + array_filter([
+            'start_field' => $dates->first(),
+            'end_field' => $view === 'gantt' ? $dates->get(1) : null,
+            'location_field' => $source['params']->firstWhere('data_type', 'map')?->field_path,
+        ]);
+    }
+
+    /** A map keeps only records that have a place (its location_field filled in). */
+    private function onMap($query, array $config, array $columns): void
+    {
+        $location = $config['location_field'] ?? null;
+        if (! is_string($location) || ! in_array($location, $columns, true)) {
             return;
         }
         $query->whereNotNull($location)->where(DbDialect::text($location), '<>', '');
     }
 
     /** Keeps records overlapping [from, to). One with no end is treated as ending when it starts. */
-    private function inRange($query, Meta $meta, array $columns, mixed $from, mixed $to): void
+    private function inRange($query, array $config, array $columns, mixed $from, mixed $to): void
     {
-        $start = $meta->json_config['start_field'] ?? null;
+        $start = $config['start_field'] ?? null;
         if (! is_string($start) || ! in_array($start, $columns, true)) {
             return;
         }
-        $end = $meta->json_config['end_field'] ?? null;
+        $end = $config['end_field'] ?? null;
         $end = is_string($end) && in_array($end, $columns, true) ? $end : null;
 
         if (is_string($to) && strtotime($to) !== false) {
@@ -1276,12 +1570,12 @@ class MetaDataController extends Controller
      *
      * @return array{query: ?string, table: ?string, columns: string[], key: string, params: Collection}
      */
-    private function source(Meta $meta, bool $forWrite = false): array
+    public function source(Meta $meta, bool $forWrite = false): array
     {
         $meta->loadMissing('type');
-        abort_unless(in_array($meta->type?->code, self::DATA_TYPES, true), 422, 'Only datagrid, form, calendar, gantt, statement and report metas have data.');
+        abort_unless(in_array($meta->type?->code, self::DATA_TYPES, true), 422, 'Only datagrid, form, calendar, gantt, statement, report and model metas have data.');
         $origin = GridReuse::origin($meta);
-        $own = $origin === $meta ? MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get() : GridReuse::params($meta);
+        $own = $origin === $meta ? MetaParam::inFormOrder(MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get()) : GridReuse::params($meta);
         $sql = trim((string) $origin->query_string);
         // A meta with neither table nor query reads the query meta its ref_meta_id names (QueryDesign).
         if ($sql === '' && trim((string) $origin->table_name) === '') {
@@ -1290,7 +1584,7 @@ class MetaDataController extends Controller
         if ($sql !== '' && ! $forWrite) {
             // Only plain names can be columns: they end up in WHERE and ORDER BY of the outer query.
             $params = $own
-                ->filter(fn (MetaParam $p) => ! in_array($p->data_type, ['detail', 'subgrid', 'singlefile', 'multifile', 'document', 'gl'], true) && preg_match('/^[A-Za-z_]\w*$/', $p->field_path))
+                ->filter(fn (MetaParam $p) => ! in_array($p->data_type, ['detail', 'subgrid', 'singlefile', 'multifile', 'connector', 'document', 'gl'], true) && preg_match('/^[A-Za-z_]\w*$/', $p->field_path))
                 ->values();
             $key = $params->firstWhere('is_primary', true)?->field_path ?? 'id';
 
@@ -1301,6 +1595,11 @@ class MetaDataController extends Controller
         abort_if($sql !== '' && $table === '', 422, 'This meta reads from a query, so it can only be changed through a form with a table.');
         abort_if($table === '', 422, 'This meta has no database table set.');
         abort_if(in_array(strtolower($table), self::BLOCKED_TABLES, true), 422, 'This table cannot be used by a meta.');
+        abort_if($forWrite && in_array(strtolower($table), self::READ_ONLY_TABLES, true), 422, __('These records are kept by the system and can only be read.'));
+        // Whoever may change a connection could point it, and the secrets it sends, somewhere else.
+        if (str_starts_with(strtolower($table), IntegrationTables::PREFIX)) {
+            Access::requireAdmin(request()->user());
+        }
         abort_unless(Schema::hasTable($table), 422, __('The table ":table" does not exist.', ['table' => $table]));
 
         $existing = Schema::getColumnListing($table);
@@ -1378,6 +1677,8 @@ class MetaDataController extends Controller
 
         $data = array_intersect_key($valid, array_flip($source['columns']));
         $this->checkOptions($source['params'], $data);
+        $data = RecordChecks::run($source['table'], SecretFields::changed($source['params'], $source['table'], $data), $id);
+        $data = SecretFields::encrypted($source['params'], $source['table'], $data);
 
         $lines = $this->checkLines($details, $valid);
 
@@ -1402,7 +1703,8 @@ class MetaDataController extends Controller
                 }
                 $at = "{$field}.";
             } else {
-                $rules[$field] = ['sometimes', 'array'];
+                // Asked for only when it is sent: a form leaves out a detail its criteria hide.
+                $rules[$field] = $detail['required'] ? ['sometimes', 'required', 'array'] : ['sometimes', 'array'];
                 $at = "{$field}.*.";
             }
             $rules["{$at}{$s['key']}"] = ['nullable', 'integer'];
@@ -1453,10 +1755,11 @@ class MetaDataController extends Controller
         }
     }
 
-    private function timestamps(string $table, bool $creating): array
+    /** When a record is saved, and, on a model's table, by whom and for which company. */
+    private function timestamps(string $table, bool $creating, ?User $user): array
     {
         $now = now();
-        $values = [];
+        $values = ModelColumns::stamp($table, $creating, $user);
         if (Schema::hasColumn($table, 'updated_at')) {
             $values['updated_at'] = $now;
         }

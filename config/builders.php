@@ -17,7 +17,8 @@ return [
 
     /*
      * Tables a builder's metas may not read or write: sign-in, roles and permissions, the
-     * metas themselves, files, chats, logs, framework tables and the tender market. A name
+     * metas themselves, files, chats, logs, framework tables, the tender market, and the integrations'
+     * connections and bank statements. A name
      * matches a prefix when it starts with it.
      */
     'system_tables' => [
@@ -29,14 +30,14 @@ return [
         'patches', 'patch_installs', 'patch_metas', 'site_domains', 'site_releases', 'site_visits',
         'companies', 'company_invites', 'company_members', 'contracts', 'contract_disputes',
         'contract_events', 'contract_items', 'contract_signatures', 'contract_steps', 'payments',
-        'escrow_entries', 'ratings', 'representation_requests',
+        'escrow_entries', 'ratings', 'representation_requests', 'integrations',
     ],
-    'system_prefixes' => ['meta_', 'metas', 'wfm_', 'market_', 'pma__'],
+    'system_prefixes' => ['meta_', 'metas', 'wfm_', 'market_', 'pma__', 'int_', 'bank_'],
 
     /** Meta columns only admins set: SQL, external services, form scripts, and opening a meta to everyone. */
     'admin_columns' => [
         'query_string', 'is_public', 'is_open',
         'load_expression_string', 'event_expression_string', 'before_save_expression_string',
         'after_save_expression_string', 'var_fnc_expression_string',
-        ],
+    ],
 ];

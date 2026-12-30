@@ -10,6 +10,7 @@ use App\Models\SiteDomain;
 use App\Models\SiteRelease;
 use App\Support\Access;
 use App\Support\DbDialect;
+use App\Support\ModelColumns;
 use App\Support\Sites;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,7 +54,7 @@ class SiteDeskController extends Controller
             'scheduled' => (clone $releases)->where('publish_at', '>', now())->count(),
             'views' => ['days' => 30, 'total' => (int) $views->sum(), 'previous' => $previous],
             'messages_30_days' => $this->forms($sites)->sum(fn (array $form) => $form['counted'] && $form['is_public']
-                ? DB::table($form['table'])->where('created_at', '>=', now()->subDays(30))->count() : 0),
+                ? ModelColumns::forCompany(DB::table($form['table']), $form['table'])->where('created_at', '>=', now()->subDays(30))->count() : 0),
             'upcoming' => $this->releaseRows((clone $releases)->where('publish_at', '>', now())->orderBy('publish_at')->limit(5)->get(), $sites),
             'recent' => $this->releaseRows((clone $releases)->where('publish_at', '<=', now())->orderByDesc('publish_at')->orderByDesc('id')->limit(8)->get(), $sites),
             'top_sites' => $sites->map(fn (Meta $site) => ['id' => $site->id, 'name' => $site->name, 'views' => (int) ($views[$site->id] ?? 0)])
@@ -137,9 +138,9 @@ class SiteDeskController extends Controller
         $rows = collect();
         $total = 0;
         foreach ($forms->where('counted', true)->where('is_public', true) as $form) {
-            $total += DB::table($form['table'])->count();
+            $total += ModelColumns::forCompany(DB::table($form['table']), $form['table'])->count();
             $fields = $this->fieldsOf($form['id']);
-            foreach (DB::table($form['table'])->orderByDesc('created_at')->limit($want)->get() as $row) {
+            foreach (ModelColumns::forCompany(DB::table($form['table']), $form['table'])->orderByDesc('created_at')->limit($want)->get() as $row) {
                 $row = (array) $row;
                 $rows->push([
                     'form' => ['id' => $form['id'], 'name' => $form['name']],
@@ -259,7 +260,7 @@ class SiteDeskController extends Controller
     /** @return Collection<int, array{column: string, label: string}> a form's own fields, in order */
     private function fieldsOf(int $formId): Collection
     {
-        return MetaParam::where('main_meta_id', $formId)->whereNull('parent_id')->whereNotNull('field_path')->where('field_path', '!=', 'id')->where('is_show', true)
+        return MetaParam::where('main_meta_id', $formId)->topLevel()->whereNotNull('field_path')->where('field_path', '!=', 'id')->where('is_show', true)
             ->orderBy('order_number')->get(['field_path', 'label_name', 'param_name'])
             ->map(fn (MetaParam $p) => ['column' => $p->field_path, 'label' => $p->label_name ?: $p->param_name]);
     }

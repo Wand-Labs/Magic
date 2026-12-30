@@ -23,7 +23,7 @@ class MetaDerive
     private const FROM_DATA = ['datagrid', 'form', 'calendar', 'gantt', 'map', 'chart', 'statement', 'report', 'excel_import', 'matrix', 'query'];
 
     /** Params that aren't plain columns: details, sub-grids, a query's own design rows and the like. */
-    private const NOT_COLUMNS = ['detail', 'subgrid', 'signature', 'singlefile', 'multifile', 'document', 'gl', 'table', 'union', 'where', 'having', 'group', 'condition', 'widget', 'chart'];
+    private const NOT_COLUMNS = ['detail', 'subgrid', 'signature', 'singlefile', 'multifile', 'connector', 'document', 'gl', 'table', 'union', 'where', 'having', 'group', 'condition', 'widget', 'chart'];
 
     /**
      * The types this meta can be made into.
@@ -83,8 +83,8 @@ class MetaDerive
             } elseif ($type->code === 'excel_import') {
                 $values['table_name'] = $source->table_name;
                 $values['json_config'] = ['mode' => 'insert'];
-            } elseif ($fromQuery) {
-                // Reads the query meta's SQL (see QueryDesign::readFrom).
+            } elseif ($fromQuery || ($type->code === 'chart' && $source->isModel())) {
+                // Reads the query meta's SQL (see QueryDesign::readFrom), or the model's records (ChartQuery).
                 $values['ref_meta_id'] = $source->id;
             } elseif ($source->table_name) {
                 $values['table_name'] = $source->table_name;
@@ -95,7 +95,7 @@ class MetaDerive
 
             if ($type->code === 'query') {
                 self::queryOfTable($meta, $source, $user);
-            } elseif (! in_array($type->code, ['matrix', 'workspace'], true)) {
+            } elseif (! in_array($type->code, ['matrix', 'workspace'], true) && ! ($type->code === 'chart' && $source->isModel())) {
                 self::copyColumns($source, $meta, $type->code);
             }
 
@@ -106,10 +106,10 @@ class MetaDerive
     /** The source's plain columns, top level. */
     private static function columns(Meta $source): Collection
     {
-        return MetaParam::where('main_meta_id', $source->id)->whereNull('parent_id')
+        return MetaParam::inFormOrder(MetaParam::where('main_meta_id', $source->id)->topLevel()
             ->whereNotIn('data_type', self::NOT_COLUMNS)
             ->when($source->type?->code === 'query', fn ($q) => $q->where('is_show', true))
-            ->orderBy('order_number')->orderBy('id')->get()
+            ->orderBy('order_number')->orderBy('id')->get())
             ->filter(fn (MetaParam $p) => preg_match('/^[A-Za-z_]\w*$/', (string) $p->field_path));
     }
 
@@ -126,7 +126,7 @@ class MetaDerive
     {
         $order = 0;
         foreach (self::columns($source) as $p) {
-            $keep = $p->only(['field_path', 'param_name', 'column_path', 'label_name', 'data_type', 'data_mask', 'render_type', 'ref_meta_id', 'display_field', 'value_field', 'is_primary', 'is_label', 'is_required', 'is_unique', 'is_select', 'default_value', 'min_value', 'max_value', 'json_config']);
+            $keep = $p->only(['field_path', 'param_name', 'column_path', 'label_name', 'description', 'data_type', 'data_mask', 'render_type', 'ref_meta_id', 'display_field', 'value_field', 'is_primary', 'is_label', 'is_required', 'is_unique', 'is_select', 'default_value', 'min_value', 'max_value', 'json_config']);
             $show = match ($type) {
                 'form', 'datagrid', 'excel_import' => ! $p->is_primary,
                 default => (bool) $p->is_show,

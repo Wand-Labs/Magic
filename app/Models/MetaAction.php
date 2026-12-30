@@ -6,17 +6,19 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One button of a datagrid: add, edit, delete, custom, import or stage_query. It shows in
+ * One button of a datagrid: add, edit, delete, custom, import, stage_query, consolidate, service or connector. It shows in
  * the toolbar (show_in_toolbar), on each row (show_in_row) or both, and always in the
  * right-click menu. form_meta_id is the form it opens (for delete, the form whose table loses the row; for import, the
- * excel_import meta that loads the file; for stage_query, the stage query it runs);
+ * excel_import meta that loads the file; for stage_query, the stage query it runs; for
+ * service, the form whose table the row is in, json_config.service naming what it does: ServiceActions;
+ * for connector, the grid or model whose records it connects to the row: Connections);
  * get_meta_id decides the values that form (or stage query's parameters) opens
  * with. json_config.params maps the get meta's named parameters to fields of the selected
  * row, e.g. {"id": "id"}.
  */
 class MetaAction extends Model
 {
-    public const ACTIONS = ['add', 'edit', 'delete', 'custom', 'import', 'stage_query', 'consolidate'];
+    public const ACTIONS = ['add', 'edit', 'delete', 'custom', 'import', 'stage_query', 'consolidate', 'service', 'connector'];
 
     protected $fillable = [
         'grid_meta_id', 'action', 'label', 'icon_cls', 'form_meta_id', 'get_meta_id',

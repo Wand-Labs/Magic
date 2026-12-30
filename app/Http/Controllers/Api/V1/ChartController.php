@@ -8,9 +8,10 @@ use App\Support\Access;
 use App\Support\ChartQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 /**
- * The numbers behind chart metas (see ChartQuery for what json_config holds), and the
+ * The numbers behind chart metas and the charts of models and datagrids (see ChartQuery for what json_config holds), and the
  * columns the chart builder can pick from.
  */
 class ChartController extends Controller
@@ -24,10 +25,29 @@ class ChartController extends Controller
     {
         Access::require($request->user(), $meta, 'view');
         $this->requireChart($meta);
+        if ($meta->type->code !== 'chart') {
+            return $this->ofRecords($request, $meta, (array) ($meta->json_config['view_chart'] ?? []));
+        }
 
         $filters = $request->query('filter');
 
         return response()->json(ChartQuery::run($meta, $meta->json_config ?? [], $request->user(), $request->query('from'), $request->query('to'), is_array($filters) ? $filters : [], $this->dashboardFilters($request)));
+    }
+
+    /**
+     * A model's or datagrid's own chart (json_config.view_chart), of the records its search=, filter[] and
+     * scope[] leave; chart[column]=value changes the chart's own filters.
+     */
+    private function ofRecords(Request $request, Meta $model, array $config): JsonResponse
+    {
+        Access::requireRecords($request->user(), $model);
+        [$records, $missing] = app(MetaDataController::class)->records($request, $model);
+        if (! $records) {
+            return response()->json(['type' => $config['type'] ?? 'column', 'format' => 'number', 'group_by' => null, 'bucket' => null, 'series' => [], 'rows' => [], 'truncated' => false, 'filters' => [], 'missing_filters' => $missing]);
+        }
+        $own = $request->query('chart');
+
+        return response()->json(ChartQuery::run($model, $config, $request->user(), $request->query('from'), $request->query('to'), is_array($own) ? $own : [], [], $records));
     }
 
     /**
@@ -61,16 +81,23 @@ class ChartController extends Controller
         return $out;
     }
 
-    /** POST /metas/{meta}/chart/preview {config, from, to} — its builder tries a config before saving it. */
+    /**
+     * POST /metas/{meta}/chart/preview {config, from, to} — its builder tries a config before saving
+     * it. Anyone who can open a model or datagrid draws a chart of their own this way, of the records
+     * the query's search=, filter[] and scope[] leave.
+     */
     public function preview(Request $request, Meta $meta): JsonResponse
     {
-        Access::requireDesign($request->user(), $meta);
-        $this->requireChart($meta);
+        $this->requireOwnChart($request, $meta);
         $data = $request->validate([
             'config' => ['present', 'array'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
         ]);
+        if ($meta->type->code !== 'chart') {
+            // Names from another meta's table are the designer's to choose.
+            return $this->ofRecords($request, $meta, Access::designs($request->user(), $meta) ? $data['config'] : Arr::except($data['config'], 'x_lookup'));
+        }
 
         return response()->json(ChartQuery::run($meta, $data['config'], $request->user(), $data['from'] ?? null, $data['to'] ?? null));
     }
@@ -78,15 +105,20 @@ class ChartController extends Controller
     /** GET /metas/{meta}/columns — what the chart's table or query offers, for the builder. */
     public function columns(Request $request, Meta $meta): JsonResponse
     {
-        Access::requireDesign($request->user(), $meta);
-        $this->requireChart($meta);
+        $this->requireOwnChart($request, $meta);
 
         return response()->json(ChartQuery::columns($meta, $request->user()));
+    }
+
+    private function requireOwnChart(Request $request, Meta $meta): void
+    {
+        $this->requireChart($meta);
+        $meta->type->code === 'chart' ? Access::requireDesign($request->user(), $meta) : Access::requireRecords($request->user(), $meta);
     }
 
     private function requireChart(Meta $meta): void
     {
         $meta->loadMissing('type');
-        abort_unless($meta->type?->code === 'chart', 422, 'Only chart metas draw charts.');
+        abort_unless(in_array($meta->type?->code, ['chart', 'model', 'datagrid'], true), 422, 'Only chart, model and datagrid metas draw charts.');
     }
 }

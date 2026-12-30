@@ -11,14 +11,15 @@ use App\Models\User;
 class NamedSql
 {
     /**
-     * Named parameters every query can use: :user_id, :today and the user's custom session
+     * Named parameters every query can use: :user_id, :today, :current_company_id (a model's table
+     * keeps every company's records, which a query has to tell apart by itself) and the user's custom session
      * values (e.g. :sessionemployeeid, see SessionValues).
      *
      * @return array<string, mixed>
      */
     public static function builtins(?User $user): array
     {
-        return SessionValues::for($user) + ['user_id' => $user?->id, 'today' => now()->toDateString()];
+        return SessionValues::for($user) + ['user_id' => $user?->id, 'today' => now()->toDateString(), 'current_company_id' => CustomerSchema::current()?->id];
     }
 
     /**

@@ -29,7 +29,7 @@ class Translations
      */
     public const TEXTS = [
         'metas' => ['owner' => null, 'fields' => ['name', 'label_name', 'description']],
-        'meta_params' => ['owner' => 'main_meta_id', 'fields' => ['label_name']],
+        'meta_params' => ['owner' => 'main_meta_id', 'fields' => ['label_name', 'description']],
         'meta_actions' => ['owner' => 'grid_meta_id', 'fields' => ['label']],
         'wfm_status' => ['owner' => 'workflow_meta_id', 'fields' => ['name', 'label_name']],
     ];
@@ -151,6 +151,7 @@ class Translations
         if ($meta->type?->code !== 'query') {
             $params = DB::table('meta_params')->where('main_meta_id', $meta->id)->orderBy('order_number')->orderBy('id')->get();
             foreach ($params->reject(fn ($p) => in_array($p->data_type, self::DESIGN_TYPES, true)) as $p) {
+                $add('meta_params', $p->id, 'description', 'Tooltip '.($p->field_path ?: $p->param_name), $p->description);
                 $add('meta_params', $p->id, 'label_name', 'Field '.($p->field_path ?: $p->param_name), $p->label_name ?: ($p->param_name ?: $p->field_path), true);
             }
         }

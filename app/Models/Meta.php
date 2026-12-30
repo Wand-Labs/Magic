@@ -7,6 +7,7 @@ use App\Models\Concerns\HasCalendarSettings;
 use App\Models\Concerns\HasCodeBlocks;
 use App\Models\Concerns\HasMetaLinks;
 use App\Models\Concerns\HasSettingTables;
+use App\Support\Structure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -62,11 +63,25 @@ class Meta extends Model
         static::deleting(fn (Meta $meta) => MetaNotificationMap::whereNotNull('status_id')
             ->whereIn('status_id', WfmStatus::where('workflow_meta_id', $meta->id)->select('id'))
             ->update(['status_id' => null]));
+
+        // A model's code names its table; it reads no other.
+        static::saving(function (Meta $meta): void {
+            if ($meta->isModel()) {
+                $meta->table_name = Structure::modelTable($meta->id, (string) $meta->code);
+                $meta->query_string = null;
+            }
+        });
     }
 
     public function type(): BelongsTo
     {
         return $this->belongsTo(MetaType::class, 'type_id');
+    }
+
+    /** A model makes its own table (Structure) and is the grid, form, get and Excel import over it. Its subgrid params are other metas shown with a record: it is their workspace. */
+    public function isModel(): bool
+    {
+        return $this->type?->code === 'model';
     }
 
     /** For a widget meta: the library entry it is; its json_config holds the prop values. */

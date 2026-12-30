@@ -34,6 +34,9 @@ class MetaCopy
             $row = self::metaRow($source->id);
             $row['code'] = $code;
             $row['name'] = $name;
+            if ($source->isModel()) {
+                $row['table_name'] = Structure::modelTable(null, $code);
+            }
             $row['created_by'] = $row['updated_by'] = $user?->id;
             $row['created_at'] = $row['updated_at'] = now();
             $code = CodeBlocks::pull($row);
@@ -63,6 +66,9 @@ class MetaCopy
             $warnings = self::clear($target->id);
             $row = self::metaRow($source->id);
             unset($row['code'], $row['name'], $row['created_by'], $row['created_at']);
+            if ($source->isModel()) {
+                $row['table_name'] = Structure::modelTable($target->id, $target->code);
+            }
             $row['updated_by'] = $user?->id;
             $row['updated_at'] = now();
             $code = CodeBlocks::pull($row);
@@ -114,7 +120,10 @@ class MetaCopy
                 }
                 foreach (array_keys($part['refs']) as $column) {
                     $target = $part['refs'][$column][0];
-                    if (isset($row[$column], $maps[$target][$row[$column]])) {
+                    if ($name === 'actions' && (int) $row[$column] === $from) {
+                        // A model's buttons open the model itself: the copy's open the copy.
+                        $row[$column] = $to;
+                    } elseif (isset($row[$column], $maps[$target][$row[$column]])) {
                         $row[$column] = $maps[$target][$row[$column]];
                     }
                 }

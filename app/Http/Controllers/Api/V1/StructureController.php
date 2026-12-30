@@ -12,6 +12,7 @@ use App\Support\Autonumber;
 use App\Support\Builders;
 use App\Support\MetaVersions;
 use App\Support\PageLayout;
+use App\Support\ServiceActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,12 +38,14 @@ class StructureController extends Controller
 
     private const MAX_DEPTH = 4;
 
+    private const MAX_FORM_DEPTH = 10;
+
     /** The param columns an item may set; the rest of a kept param stays as it was. */
     private const FIELDS = [
-        'field_path', 'param_name', 'column_path', 'label_name', 'data_type', 'data_mask', 'render_type', 'icon_cls',
+        'field_path', 'param_name', 'column_path', 'label_name', 'description', 'data_type', 'data_mask', 'render_type', 'icon_cls',
         'ref_meta_id', 'is_primary', 'is_show', 'is_required', 'is_criteria', 'is_unique', 'is_select', 'is_label',
         'default_value', 'min_value', 'max_value', 'column_width', 'group_type', 'json_config', 'display_field', 'value_field',
-        'expression_string', 'is_parent', 'is_mandatory_criteria',
+        'expression_string', 'is_parent', 'is_mandatory_criteria', 'config',
     ];
 
     private const BOOLEANS = ['is_primary', 'is_show', 'is_required', 'is_criteria', 'is_unique', 'is_select', 'is_label', 'is_parent', 'is_mandatory_criteria'];
@@ -203,12 +206,14 @@ class StructureController extends Controller
      */
     private function saveParams(Meta $meta, array $items, array $keys): void
     {
-        $existing = MetaParam::where('main_meta_id', $meta->id)->get()->keyBy('id');
+        $existing = MetaParam::withLayout()->where('main_meta_id', $meta->id)->get()->keyBy('id');
         $kept = [];
         $order = 0;
+        // A form's sections, tabs… go inside each other.
+        $deepest = $meta->type?->code === 'form' ? self::MAX_FORM_DEPTH : self::MAX_DEPTH;
 
-        $walk = function (array $items, ?int $parentId, int $depth) use (&$walk, &$kept, &$order, $meta, $existing, $keys) {
-            abort_if($depth > self::MAX_DEPTH, 422, __('Items can only be nested :depth deep.', ['depth' => self::MAX_DEPTH]));
+        $walk = function (array $items, ?int $parentId, int $depth) use (&$walk, &$kept, &$order, $meta, $existing, $keys, $deepest) {
+            abort_if($depth > $deepest, 422, __('Items can only be nested :depth deep.', ['depth' => $deepest]));
             foreach ($items as $item) {
                 abort_unless(is_array($item), 422, __('Each item must be an object.'));
                 $values = $this->values($item, $meta, $keys);
@@ -233,7 +238,7 @@ class StructureController extends Controller
         $walk($items, null, 1);
 
         // Kept params already point at their new parents, so cascading deletes spare them.
-        MetaParam::where('main_meta_id', $meta->id)->whereNotIn('id', $kept)->get()->each->delete();
+        MetaParam::withLayout()->where('main_meta_id', $meta->id)->whereNotIn('id', $kept)->get()->each->delete();
     }
 
     /**
@@ -311,15 +316,17 @@ class StructureController extends Controller
             $wanted = match ($kind) {
                 'import' => 'excel_import',
                 'stage_query' => 'stage_query',
+                'connector' => 'datagrid',
                 default => 'form',
             };
-            abort_unless($formType === $wanted, 422, __('The button ":label" needs a :type.', ['label' => $label, 'type' => $wanted]));
+            abort_unless($formType === $wanted || ($formType === 'model' && $kind !== 'stage_query'), 422, __('The button ":label" needs a :type.', ['label' => $label, 'type' => $wanted]));
 
             $getId = ! empty($a['get_meta_id']) ? (int) $a['get_meta_id'] : null;
             abort_if($getId && ! Meta::whereKey($getId)->exists(), 422, __('The button ":label" uses a get that no longer exists.', ['label' => $label]));
             $config = $a['json_config'] ?? null;
             abort_unless($config === null || is_array($config), 422, __('Settings must be an object.'));
-            Builders::checkAction(request()->user(), ['action' => $kind, 'form_meta_id' => $formId, 'get_meta_id' => $getId]);
+            abort_if($kind === 'service' && ! isset(ServiceActions::OPERATIONS[$config['service'] ?? '']), 422, __('Choose what the button ":label" does.', ['label' => $label]));
+            Builders::checkAction(request()->user(), ['action' => $kind, 'json_config' => $config, 'form_meta_id' => $formId, 'get_meta_id' => $getId]);
 
             $values = [
                 'action' => $kind,
@@ -327,7 +334,7 @@ class StructureController extends Controller
                 'icon_cls' => isset($a['icon_cls']) && $a['icon_cls'] !== '' ? mb_substr((string) $a['icon_cls'], 0, 50) : null,
                 'form_meta_id' => $formId,
                 'get_meta_id' => $getId,
-                'needs_row' => $kind === 'consolidate' || (bool) ($a['needs_row'] ?? false),
+                'needs_row' => in_array($kind, ['consolidate', 'connector'], true) || (bool) ($a['needs_row'] ?? false),
                 'show_in_toolbar' => (bool) ($a['show_in_toolbar'] ?? true),
                 'show_in_row' => (bool) ($a['show_in_row'] ?? false),
                 'order_number' => $i + 1,
@@ -384,7 +391,7 @@ class StructureController extends Controller
 
     private function paramTree(Meta $meta)
     {
-        $rows = MetaParam::where('main_meta_id', $meta->id)->with('links')->orderBy('order_number')->get();
+        $rows = MetaParam::withLayout()->where('main_meta_id', $meta->id)->with('links')->orderBy('order_number')->get();
 
         return $this->tree($rows, null);
     }

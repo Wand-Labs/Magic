@@ -283,4 +283,37 @@ class ProcessFlowTest extends TestCase
             'transitions' => [['source' => 'a', 'target' => 'nowhere']],
         ])->assertUnprocessable();
     }
+
+    public function test_a_model_runs_its_flow_and_can_be_a_step(): void
+    {
+        $model = function (string $code, array $fields): Meta {
+            $meta = Meta::create(['code' => $code, 'name' => $code, 'type_id' => MetaType::where('code', 'model')->value('id'), 'is_active' => true]);
+            foreach ($fields as $i => $field) {
+                MetaParam::create(['main_meta_id' => $meta->id, 'order_number' => $i + 1, 'field_path' => $field, 'param_name' => $field, 'data_type' => $field === 'deal' ? 'integer' : 'string', 'is_show' => true, 'is_required' => true]);
+            }
+            $this->postJson("/api/metas/{$meta->id}/structure/apply")->assertOk();
+
+            return $meta->fresh();
+        };
+        $deal = $model('pf_deals', ['title']);
+        $task = $model('pf_tasks', ['name', 'deal']);
+        $flow = fn (array $values) => ['main_at' => ['x' => 40, 'y' => 50], 'steps' => [['key' => 'task', 'process_id' => $task->id, 'behaviours' => $values]],
+            'transitions' => [['source' => null, 'target' => 'task', 'criteria' => [['field' => 'title', 'op' => '!=', 'value' => 'quiet']]]]];
+
+        $this->putJson("/api/metas/{$deal->id}/process-flow", $flow([['source_path' => 'title', 'target_path' => 'name'], ['source_path' => 'main.id', 'target_path' => 'deal']]))
+            ->assertOk()->assertJsonPath('main_at.x', 40)->assertJsonPath('steps.0.process.type.code', 'model');
+        $this->getJson("/api/metas/{$deal->id}/process-flow/ports?ids={$task->id}")->assertOk()
+            ->assertJsonPath("{$task->id}.inputs.*.field", ['name', 'deal'])->assertJsonPath("{$deal->id}.outputs.*.field", ['id', 'title']);
+
+        $made = $this->postJson("/api/metas/{$deal->id}/data", ['title' => 'Boats'])->assertCreated()->assertJsonPath('_processes.0.process', 'pf_tasks');
+        $row = DB::table($task->table_name)->find($made->json('_processes.0.id'));
+        $this->assertSame(['Boats', $made->json('id'), $this->testCustomer->id], [$row->name, $row->deal, $row->company_id]);
+        $this->postJson("/api/metas/{$deal->id}/data", ['title' => 'quiet'])->assertCreated()->assertJsonMissingPath('_processes');
+
+        // A step that refuses (deal is required) undoes the model's own record too.
+        $this->putJson("/api/metas/{$deal->id}/process-flow", $flow([['source_path' => 'title', 'target_path' => 'name']]))->assertOk();
+        $this->postJson("/api/metas/{$deal->id}/data", ['title' => 'Cars'])->assertUnprocessable();
+        $this->assertSame(0, DB::table($deal->table_name)->where('title', 'Cars')->count());
+        $this->putJson('/api/metas/'.Meta::whereHas('type', fn ($q) => $q->where('code', 'datagrid'))->value('id').'/process-flow', ['steps' => [], 'transitions' => []])->assertUnprocessable();
+    }
 }

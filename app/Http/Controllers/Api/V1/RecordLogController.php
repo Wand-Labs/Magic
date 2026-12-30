@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Meta;
 use App\Support\Access;
+use App\Support\ModelColumns;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,8 @@ class RecordLogController extends Controller
         Access::requireRecords($request->user(), $meta);
         abort_unless($meta->table_name, 422, 'This meta has no table, so its records have no log.');
         app(MetaDataController::class)->requireOwnRecord($request, $meta, $id);
+        $table = (string) $meta->table_name;
+        abort_if(ModelColumns::byCompany($table) && ModelColumns::forCompany(DB::table($table), $table)->where('id', $id)->doesntExist(), 404, 'Record not found.');
 
         $page = DB::table('record_log as l')
             ->leftJoin('users as u', 'u.id', '=', 'l.user_id')

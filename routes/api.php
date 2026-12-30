@@ -28,6 +28,8 @@ use App\Http\Controllers\Api\V1\MetaCopyController;
 use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Http\Controllers\Api\V1\MetaLibraryController;
 use App\Http\Controllers\Api\V1\MetaParamController;
+use App\Http\Controllers\Api\V1\MetaPivotController;
+use App\Http\Controllers\Api\V1\MetaSavedViewController;
 use App\Http\Controllers\Api\V1\MetaStructureController;
 use App\Http\Controllers\Api\V1\MetaTransferController;
 use App\Http\Controllers\Api\V1\MetaTypeController;
@@ -50,6 +52,7 @@ use App\Http\Controllers\Api\V1\RoleWorkspaceController;
 use App\Http\Controllers\Api\V1\ScheduleController;
 use App\Http\Controllers\Api\V1\ScreenController;
 use App\Http\Controllers\Api\V1\ScriptRunController;
+use App\Http\Controllers\Api\V1\ServiceActionController;
 use App\Http\Controllers\Api\V1\SessionValueController;
 use App\Http\Controllers\Api\V1\SiteController;
 use App\Http\Controllers\Api\V1\SiteDeskController;
@@ -78,12 +81,10 @@ Route::post('/auth/google/exchange', [GoogleAuthController::class, 'exchange'])-
 // Attached files: public ones open for anyone, the rest check the token (ContentController).
 Route::get('/contents/{content}', [ContentController::class, 'show'])->whereNumber('content')->middleware('throttle:120,1');
 
-
 // Profile pictures: an <img> sends no token, so open to anyone with the (random) name.
 Route::get('/avatars/{file}', [AvatarController::class, 'show'])->middleware('throttle:300,1');
 // Apps' pictures, the same way.
 Route::get('/app-images/{file}', [AppImageController::class, 'show'])->middleware('throttle:300,1');
-
 
 // Signed in, inside a customer or not yet: the profile and leaving.
 Route::middleware(['auth:sanctum', 'customer:optional'])->group(function () {
@@ -223,6 +224,10 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
         Route::delete('/actions/{action}', [MetaActionController::class, 'destroy']);
     });
 
+    // What a grid's service buttons can do (ServiceActions).
+    Route::get('/service-actions', [ServiceActionController::class, 'index']);
+    Route::post('/metas/{meta}/service/{action}', [ServiceActionController::class, 'run']);
+
     // Workflows: the designer's statuses and transitions, and moving records through them.
     Route::middleware('meta.version')->group(function () {
         Route::put('/workflows/{meta}/layout', [WorkflowController::class, 'layout']);
@@ -270,6 +275,9 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
     Route::put('/metas/{meta}/page', [PageController::class, 'save'])->middleware('meta.version');
     // A datagrid's widget views: its rows shown as library widgets, columns mapped to settings.
     Route::put('/metas/{meta}/widget-views', [GridWidgetViewController::class, 'save'])->middleware('meta.version');
+    // The versions of a grid's pivot table people keep and share.
+    Route::apiResource('metas.pivots', MetaPivotController::class)->except('show');
+    Route::apiResource('metas.views', MetaSavedViewController::class)->except('show');
     // The builder studio: an app's menu, a grid's columns, a form's fields or a tab set's tabs in one save.
     Route::put('/metas/{meta}/structure', [StructureController::class, 'save'])->middleware('meta.version');
     Route::put('/metas/{meta}/app', [StructureController::class, 'saveApp'])->middleware('meta.version');
@@ -309,6 +317,7 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
     Route::post('/excel-structure', [ExcelStructureController::class, 'upload']);
     Route::get('/metas/{meta}/structure', [MetaStructureController::class, 'show']);
     Route::post('/metas/{meta}/structure/apply', [MetaStructureController::class, 'apply']);
+    Route::put('/metas/{meta}/structure/company', [MetaStructureController::class, 'company']);
     Route::get('/excel-structure/{token}', [ExcelStructureController::class, 'show']);
     Route::post('/excel-structure/{token}/columns', [ExcelStructureController::class, 'columns']);
     Route::post('/excel-structure/{token}/create', [ExcelStructureController::class, 'create']);
@@ -402,6 +411,7 @@ $publicRoutes = function () {
     // call(code, …): which meta a code opens.
     Route::get('/run/meta', [ScriptRunController::class, 'meta']);
     Route::post('/metas/{meta}/consolidate/{action}', [MetaDataController::class, 'consolidate']);
+    Route::match(['get', 'put'], '/metas/{meta}/connections/{action}/{id}', [MetaDataController::class, 'connections'])->whereNumber('id');
     Route::get('/metas/{meta}/chart', [ChartController::class, 'show']);
     Route::get('/metas/{meta}/page', [PageController::class, 'show']);
     Route::get('/metas/{meta}/widget-views', [GridWidgetViewController::class, 'index']);
@@ -411,6 +421,7 @@ $publicRoutes = function () {
     Route::get('/metas/{meta}/data', [MetaDataController::class, 'index']);
     Route::get('/metas/{meta}/statement', [MetaDataController::class, 'statement']);
     Route::get('/metas/{meta}/facets', [MetaDataController::class, 'facets']);
+    Route::get('/metas/{meta}/pivot', [MetaDataController::class, 'pivot']);
     Route::post('/metas/{meta}/data', [MetaDataController::class, 'store']);
     Route::get('/metas/{meta}/autonumber', [MetaDataController::class, 'autonumber']);
     Route::get('/metas/{meta}/data/{id}', [MetaDataController::class, 'show'])->where('id', '[A-Za-z0-9_.:-]+');

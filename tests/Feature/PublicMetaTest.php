@@ -69,6 +69,7 @@ class PublicMetaTest extends TestCase
         $this->getJson("/api/metas/{$form}/data/{$id}")->assertUnauthorized();
         $this->getJson("/api/metas/{$form}/data")->assertUnauthorized();
         $this->getJson("/api/metas/{$form}/facets?fields[]=unit")->assertUnauthorized();
+        $this->getJson("/api/metas/{$form}/pivot?rows[]=unit&agg=count")->assertUnauthorized();
 
         // Those with a role that may view the form still read through it.
         Sanctum::actingAs(User::factory()->admin()->create());

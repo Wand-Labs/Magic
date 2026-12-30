@@ -79,7 +79,7 @@ trait HasSettingTables
     /** The top-level fields marked is_label: an Excel import's columns that match a record to update. */
     public function labelParams(): HasMany
     {
-        return $this->hasMany(MetaParam::class, 'main_meta_id')->whereNull('parent_id')->where('is_label', true)
+        return $this->hasMany(MetaParam::class, 'main_meta_id')->topLevel()->where('is_label', true)
             ->whereNotIn('data_type', MetaSettings::PARAM_TYPES)->orderBy('order_number')->orderBy('id');
     }
 
