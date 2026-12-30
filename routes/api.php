@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AccessController;
 use App\Http\Controllers\Api\V1\AccessListController;
 use App\Http\Controllers\Api\V1\AppImageController;
+use App\Http\Controllers\Api\V1\AppTestController;
 use App\Http\Controllers\Api\V1\AssistantController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\AvatarController;
@@ -299,6 +300,9 @@ Route::middleware(['auth:sanctum', 'customer'])->group(function () {
     // Where each meta is used (MetaUsage).
     Route::get('/meta-usage', [MetaUsageController::class, 'index']);
     Route::get('/metas/{meta}/usage', [MetaUsageController::class, 'show']);
+    // Testing an app by using it (AppTester).
+    Route::get('/metas/{meta}/test', [AppTestController::class, 'index']);
+    Route::post('/metas/{meta}/test', [AppTestController::class, 'run']);
 
     // Patches: metas shipped as released files, and files installed here with rollback (Patches).
     Route::get('/patches/changed', [PatchController::class, 'changed']);

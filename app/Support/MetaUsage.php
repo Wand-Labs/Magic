@@ -112,7 +112,7 @@ class MetaUsage
      *
      * @return list<array{0: string, 1: int}>
      */
-    private static function jsonMetaIds(mixed $json): array
+    public static function jsonMetaIds(mixed $json): array
     {
         $decoded = is_string($json) ? json_decode($json, true) : $json;
         $found = [];

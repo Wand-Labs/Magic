@@ -51,6 +51,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -1790,7 +1791,8 @@ class MetaDataController extends Controller
             $message = str_contains($e->getMessage(), 'foreign key') || str_contains($e->getMessage(), 'FOREIGN KEY')
                 ? 'Other records still use this one, so it cannot be changed or deleted.'
                 : 'The database refused this change.';
-            abort(422, $message);
+            // With its cause, which a test of the app tells its builder (AppTester).
+            throw new HttpException(422, $message, $e);
         }
     }
 

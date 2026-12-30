@@ -751,6 +751,9 @@ class Documents
      */
     public static function keepFor(Meta $form, string $table, int $recordId, ?User $user): void
     {
+        if (AppTester::running()) {
+            return;
+        }
         foreach (MetaParam::where('main_meta_id', $form->id)->where('data_type', Contents::DOCUMENT)->whereNotNull('ref_meta_id')->get() as $param) {
             if (($param->json_config['keep_pdf'] ?? true) === false) {
                 continue;
