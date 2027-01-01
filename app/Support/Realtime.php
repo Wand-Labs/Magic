@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -42,11 +41,20 @@ class Realtime
         if (! self::enabled() || $userIds === []) {
             return;
         }
+        self::publish(array_values(array_map(fn (int $id) => self::channel($id), array_unique($userIds))), $data);
+    }
+
+    /**
+     * @param  list<string>  $channels
+     * @param  array<string, mixed>  $data
+     */
+    private static function publish(array $channels, array $data): void
+    {
         try {
             Http::timeout(2)
                 ->withHeaders(['X-API-Key' => (string) config('services.centrifugo.api_key')])
                 ->post(rtrim((string) config('services.centrifugo.url'), '/').'/api/broadcast', [
-                    'channels' => array_values(array_map(fn (int $id) => self::channel($id), array_unique($userIds))),
+                    'channels' => $channels,
                     'data' => $data,
                 ])
                 ->throw();
@@ -67,7 +75,9 @@ class Realtime
         if (! self::enabled() || $ids === []) {
             return;
         }
-        DB::afterCommit(fn () => self::toUsers($ids, ['notifications' => true]));
+        // By the queue: nobody waits for the push service. The channels are worked out here, in the customer's request.
+        $channels = array_map(fn (int $id) => self::channel($id), $ids);
+        dispatch(static fn () => self::publish($channels, ['notifications' => true]))->afterCommit();
     }
 
     /**

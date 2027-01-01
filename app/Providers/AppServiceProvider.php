@@ -3,8 +3,14 @@
 namespace App\Providers;
 
 use App\Models\PersonalAccessToken;
+use App\Support\MetaCache;
+use App\Support\MetaCachedConnection;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Connection;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Events\RouteMatched;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -17,6 +23,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        Connection::resolverFor('pgsql', fn (...$with) => new MetaCachedConnection(...$with));
         // "main" is the same database session as "customer", so one transaction covers both.
         $this->app->resolving('db', fn ($db) => $db->extend('main', fn () => $db->connection('customer')));
     }
@@ -29,6 +36,8 @@ class AppServiceProvider extends ServiceProvider
         // Tokens live in the main schema and carry the customer they work in.
         Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
 
+        Event::listen(RouteMatched::class, fn (RouteMatched $event) => MetaCache::begin($event->request));
+        Event::listen(RequestHandled::class, fn () => MetaCache::end());
 
         // Guests on public metas (a portal): reads and sends per address; signed-in users are not limited.
         // The token is read here (sanctum guard): this can run before auth.optional picks that guard,
@@ -59,7 +68,6 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('register:'.$request->ip()),
             Limit::perHour(20)->by('register-hour:'.$request->ip()),
         ]);
-
 
         // Changing the password checks the current one: a stolen token must not be able to guess it.
         RateLimiter::for('password', fn (Request $request) => Limit::perMinute(5)->by('password:'.($request->user()?->id ?? $request->ip())));

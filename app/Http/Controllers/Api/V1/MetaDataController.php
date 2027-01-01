@@ -904,8 +904,16 @@ class MetaDataController extends Controller
         return app(self::class)->show($request, $meta, (string) $id)->getData(true);
     }
 
-    /** POST /metas/{meta}/data, with each detail's lines under its field_path. */
+    /**
+     * POST /metas/{meta}/data, with each detail's lines under its field_path. Its checks, the record,
+     * its lines and its process flow are one transaction: all of it is saved, or nothing.
+     */
     public function store(Request $request, Meta $meta): JsonResponse
+    {
+        return DB::transaction(fn () => $this->storeRecord($request, $meta));
+    }
+
+    private function storeRecord(Request $request, Meta $meta): JsonResponse
     {
         Access::require($request->user(), $meta, 'create');
         if ($settings = UserSettings::params($meta)) {
@@ -951,7 +959,7 @@ class MetaDataController extends Controller
         $data += $this->timestamps($source, true, $request->user());
 
         // The forms of its process flow save in the same transaction: one refusing undoes all.
-        [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $meta, $request, $typedId) {
+        [$id, $ran] = RecordLog::saving(fn () => $this->write(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $meta, $request, $typedId) {
             $data = Autonumber::fill($source['table'], $source['params'], $data);
             if ($typedId !== null) {
                 DB::table($source['table'])->insert([$source['key'] => $typedId] + $data);
@@ -969,10 +977,8 @@ class MetaDataController extends Controller
             $record = DB::table($source['table'])->where($source['key'], $id)->first();
 
             return [$id, ProcessFlow::run($meta, $record, $request->user())];
-        })));
-        DB::afterCommit(function () use ($source, $id, $request) {
-            Notifier::recordChanged($source['table'], 'created', (int) $id, $request->user());
-        });
+        }));
+        DB::afterCommit(fn () => Notifier::recordChanged($source['table'], 'created', (int) $id, $request->user()));
         Documents::keepFor($meta, $source['table'], (int) $id, $request->user());
 
         $row = $this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), (int) $id)], $source['key'])[0];
@@ -1045,8 +1051,13 @@ class MetaDataController extends Controller
         };
     }
 
-    /** PUT/PATCH /metas/{meta}/data/{id}. A detail sent replaces all of that record's lines. */
+    /** PUT/PATCH /metas/{meta}/data/{id}, one transaction as store() is. A detail sent replaces all of that record's lines. */
     public function update(Request $request, Meta $meta, string $id): JsonResponse
+    {
+        return DB::transaction(fn () => $this->updateRecord($request, $meta, $id));
+    }
+
+    private function updateRecord(Request $request, Meta $meta, string $id): JsonResponse
     {
         Access::require($request->user(), $meta, 'edit');
         if ($settings = UserSettings::params($meta)) {
@@ -1070,7 +1081,9 @@ class MetaDataController extends Controller
             }
         }
 
-        $before = DB::table($source['table'])->where($source['key'], $id)->first();
+        // Locked until this is saved: nobody changes or submits it between these checks and the save.
+        $before = DB::table($source['table'])->where($source['key'], $id)->lockForUpdate()->first();
+        abort_if(! $before, 404, 'Record not found.');
         WfmStatus::requireUnlocked($source['table'], $before);
         $all = $this->details($meta);
         $details = $this->applicable($all, $request, $before);
@@ -1089,7 +1102,7 @@ class MetaDataController extends Controller
         $data += $this->timestamps($source, false, $request->user());
 
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $all, $id) : null;
-        RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $id, $meta, $logged, $request, $before) {
+        RecordLog::saving(fn () => $this->write(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $id, $meta, $logged, $request, $before) {
             $data = Autonumber::fillMissing($source['table'], $source['params'], $data, $before);
             DB::table($source['table'])->where($source['key'], $id)->update($data);
             $this->saveLines($source, $details, $lines, $id, $request->user());
@@ -1099,8 +1112,8 @@ class MetaDataController extends Controller
             if ($logged !== null) {
                 RecordLog::write($meta, $source['table'], $id, 'updated', $logged, $this->tree($source, $all, $id), $all, $request->user());
             }
-        })));
-        Notifier::recordChanged($source['table'], 'updated', $id, $request->user(), $before);
+        }));
+        DB::afterCommit(fn () => Notifier::recordChanged($source['table'], 'updated', $id, $request->user(), $before));
         Documents::keepFor($meta, $source['table'], $id, $request->user());
 
         return response()->json($this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($this->find($source, $id), $all, $id), $id)], $source['key'])[0]);
@@ -1109,6 +1122,11 @@ class MetaDataController extends Controller
     /** DELETE /metas/{meta}/data/{id}. Its detail lines go with it, and its journal entry when the form has a gl field. */
     public function destroy(Request $request, Meta $meta, string $id): JsonResponse
     {
+        return DB::transaction(fn () => $this->destroyRecord($request, $meta, $id));
+    }
+
+    private function destroyRecord(Request $request, Meta $meta, string $id): JsonResponse
+    {
         Access::require($request->user(), $meta, 'delete');
         $this->requireWritable($meta);
         $id = (int) $id;
@@ -1116,10 +1134,12 @@ class MetaDataController extends Controller
         $source = $this->source($meta, true);
         abort_unless($this->withoutHidden(DB::table($source['table'])->where($source['key'], $id), $source, $request)->exists(), 404, 'Record not found.');
         $details = $this->details($meta);
-        $before = DB::table($source['table'])->where($source['key'], $id)->first();
+        // Locked until this is saved: nobody changes or submits it between these checks and the save.
+        $before = DB::table($source['table'])->where($source['key'], $id)->lockForUpdate()->first();
+        abort_if(! $before, 404, 'Record not found.');
         WfmStatus::requireUnlocked($source['table'], $before);
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $details, $id) : null;
-        $deleted = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $id, $meta, $logged, $request) {
+        $deleted = RecordLog::saving(fn () => $this->write(function () use ($source, $details, $id, $meta, $logged, $request) {
             foreach ($details as $detail) {
                 $this->deleteLines($detail, self::detailLines($detail)->where($detail['foreign_key'], $id)->pluck($detail['source']['key'])->all());
             }
@@ -1134,10 +1154,10 @@ class MetaDataController extends Controller
             }
 
             return $deleted;
-        })));
+        }));
 
         abort_if(! $deleted, 404, 'Record not found.');
-        Notifier::recordChanged($source['table'], 'deleted', $id, $request->user(), $before);
+        DB::afterCommit(fn () => Notifier::recordChanged($source['table'], 'deleted', $id, $request->user(), $before));
 
         return response()->json(null, 204);
     }

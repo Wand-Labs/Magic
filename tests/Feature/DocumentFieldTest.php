@@ -86,11 +86,14 @@ class DocumentFieldTest extends TestCase
     public function test_each_save_keeps_the_pdf_it_prints_in_place_of_the_last(): void
     {
         $order = $this->postJson("/api/metas/{$this->form->id}/data", $this->order(['order_document' => 999]))->assertCreated()->json();
-        $first = $order['order_document'];
+        // The queue makes it after the save.
+        $kept = fn () => $this->getJson("/api/metas/{$this->form->id}/data/{$order['id']}")->assertOk()->json('order_document');
+        $first = $kept();
         $this->assertSame("Purchase order {$order['po_number']}.pdf", $first['file_name']);
         $this->assertStringStartsWith('%PDF', $this->get("/api/contents/{$first['id']}")->assertOk()->streamedContent());
 
-        $second = $this->putJson("/api/metas/{$this->form->id}/data/{$order['id']}", $this->order(['notes' => 'Again']))->assertOk()->json('order_document');
+        $this->putJson("/api/metas/{$this->form->id}/data/{$order['id']}", $this->order(['notes' => 'Again']))->assertOk();
+        $second = $kept();
         $this->assertNotSame($first['id'], $second['id']);
         $this->assertDatabaseMissing('contents', ['id' => $first['id']]);
         $this->assertSame(1, DB::table('content_map')->where('param_id', $this->document->id)->count());

@@ -4,7 +4,7 @@ namespace App\Support;
 
 use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Jobs\SendNotificationEmail;
-use App\Mail\NotificationMail;
+use App\Jobs\SendRecordNotifications;
 use App\Models\Meta;
 use App\Models\MetaNotificationMap;
 use App\Models\MetaParam;
@@ -60,9 +60,7 @@ class Notifier
                 return;
             }
             $record = $event === 'deleted' ? $before : DB::table($table)->where('id', $id)->first();
-            foreach ($rules as $rule) {
-                self::fire($rule, $record, $id, $actor, $before);
-            }
+            self::queue($rules, $record, $id, $actor, $before);
         });
     }
 
@@ -77,10 +75,29 @@ class Notifier
                 return;
             }
             $record = DB::table($table)->where('id', $id)->first();
-            foreach ($rules as $rule) {
-                self::fire($rule, $record, $id, $actor, null, $statusId);
-            }
+            self::queue($rules, $record, $id, $actor, null, $statusId);
         });
+    }
+
+    /** Hands the rules the record meets to the queue: whoever saved doesn't wait for everyone to be told. */
+    private static function queue(Collection $rules, ?object $record, int $id, ?User $actor, ?object $before, ?int $statusId = null): void
+    {
+        $met = $rules->filter(fn (Meta $rule) => self::matches($rule, $record, $before));
+        if ($met->isNotEmpty()) {
+            SendRecordNotifications::dispatch($met->pluck('id')->all(), $id, $record ? (array) $record : null, $before ? (array) $before : null, $statusId, $actor?->id)->afterCommit();
+        }
+    }
+
+    /**
+     * Sends these rules' notifications about a record; one that fails doesn't stop the others.
+     *
+     * @param  list<int>  $ruleIds
+     */
+    public static function deliver(array $ruleIds, ?object $record, int $id, ?User $actor, ?object $before = null, ?int $statusId = null): void
+    {
+        foreach (self::rules($ruleIds) as $rule) {
+            self::safely(fn () => self::send($rule, $record, $id, $actor, $before, $statusId));
+        }
     }
 
     /**
@@ -210,13 +227,6 @@ class Notifier
         $table = $table ? trim($table) : null;
 
         return $table && ! in_array(strtolower($table), MetaDataController::BLOCKED_TABLES, true) && Schema::hasTable($table) ? $table : null;
-    }
-
-    private static function fire(Meta $rule, ?object $record, int $id, ?User $actor, ?object $before, ?int $statusId = null): void
-    {
-        if (self::matches($rule, $record, $before)) {
-            self::send($rule, $record, $id, $actor, $before, $statusId);
-        }
     }
 
     /**
