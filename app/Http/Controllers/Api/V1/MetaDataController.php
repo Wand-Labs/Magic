@@ -920,7 +920,7 @@ class MetaDataController extends Controller
         // Remove duplicates: a record matching every unique field wins, even over a typed id,
         // which then doesn't apply (the matched record keeps its own id).
         if ($merges) {
-            $values = $this->withDefaults($request->all(), $source, $details, $request->user(), true);
+            $values = SessionValues::held(fn () => $this->withDefaults($request->all(), $source, $details, $request->user(), true));
             $found = $this->duplicateOf($request, $source, $details, $values, $this->copyOf);
             if ($found === null && $this->copyOf !== null && $this->duplicateOf($request, $source, $details, $values) === $this->copyOf) {
                 throw ValidationException::withMessages([
@@ -939,13 +939,16 @@ class MetaDataController extends Controller
         if ($typedId !== null && DB::table($source['table'])->where($source['key'], $typedId)->exists()) {
             return $this->savedOver($this->update($request, $meta, (string) $typedId));
         }
-        $request->merge($this->withDefaults($request->all(), $source, $details, $request->user(), true));
-        [$data, $lines] = $this->validated($request, $source, $details, null, ! $merges);
+        [$data, $lines] = SessionValues::held(function () use ($request, $source, $details, $merges) {
+            $request->merge($this->withDefaults($request->all(), $source, $details, $request->user(), true));
+
+            return $this->validated($request, $source, $details, null, ! $merges);
+        });
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), null, $this->copyOf);
         $connections = Connections::validated($meta, $source['table'], $request->all(), $request->user(), null, $this->copyOf);
         $journal = GeneralLedger::validated($meta, $request->all());
-        $data += $this->timestamps($source['table'], true, $request->user());
+        $data += $this->timestamps($source, true, $request->user());
 
         // The forms of its process flow save in the same transaction: one refusing undoes all.
         [$id, $ran] = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $meta, $request, $typedId) {
@@ -1071,19 +1074,19 @@ class MetaDataController extends Controller
         WfmStatus::requireUnlocked($source['table'], $before);
         $all = $this->details($meta);
         $details = $this->applicable($all, $request, $before);
-        $request->merge($this->withDefaults($request->all(), $source, $details, $request->user(), false));
+        $request->merge(SessionValues::held(fn () => $this->withDefaults($request->all(), $source, $details, $request->user(), false)));
         $merges = $this->removesDuplicates($meta);
         if ($merges && $this->duplicateOf($request, $source, $details, [...(array) $before, ...$request->all()], $id) !== null) {
             throw ValidationException::withMessages([
                 $this->uniqueParams($source)->first()->field_path => __('Another record already has these values.'),
             ]);
         }
-        [$data, $lines] = $this->validated($request, $source, $details, $id, ! $merges);
+        [$data, $lines] = SessionValues::held(fn () => $this->validated($request, $source, $details, $id, ! $merges));
         [$data, $lines] = Formula::apply($source['params'], $source['columns'], $all, $data, $lines, $before, $id);
         $files = Contents::validated($meta, $source['table'], $request->all(), $request->user(), $id, $this->copyOf);
         $connections = Connections::validated($meta, $source['table'], $request->all(), $request->user(), $id, $this->copyOf);
         $journal = GeneralLedger::validated($meta, $request->all());
-        $data += $this->timestamps($source['table'], false, $request->user());
+        $data += $this->timestamps($source, false, $request->user());
 
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $all, $id) : null;
         RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $all, $data, $lines, $files, $connections, $journal, $id, $meta, $logged, $request, $before) {
@@ -1234,7 +1237,7 @@ class MetaDataController extends Controller
      */
     private function withoutHidden($query, array $source, Request $request): mixed
     {
-        $hasStatus = $source['table'] ? Schema::hasColumn($source['table'], 'status_id') : in_array('status_id', $source['columns'], true);
+        $hasStatus = in_array('status_id', $source['existing'] ?? $source['columns'], true);
         $hidden = $hasStatus ? Access::hiddenStatuses($request->user()) : [];
         if ($hidden) {
             $query->where(fn ($q) => $q->whereNull('status_id')->orWhereNotIn('status_id', $hidden));
@@ -1301,7 +1304,7 @@ class MetaDataController extends Controller
                 abort_if(count($parents) > self::DETAIL_DEPTH, 422, 'Lines can have lines only '.self::DETAIL_DEPTH.' levels deep.');
                 $source = $this->source($child, true);
                 abort_if(Integrations::ofTable($source['table']) !== null, 422, __('A connection to a service is changed in its own form, not in lines.'));
-                abort_unless(Schema::hasColumn($source['table'], $fk), 422, __('The detail ":field" points at a column that does not exist.', ['field' => $param->field_path]));
+                abort_unless(in_array($fk, $source['existing'], true), 422, __('The detail ":field" points at a column that does not exist.', ['field' => $param->field_path]));
                 $amount = $param->json_config['amount'] ?? null;
 
                 return [
@@ -1315,7 +1318,7 @@ class MetaDataController extends Controller
                     'foreign_key' => $fk,
                     'required' => $param->is_required && $param->render_type === MetaParam::MULTISELECT,
                     'by_source' => $bySource,
-                    'where' => ($bySource ? ['src_meta_id' => $model] : []) + self::lineWhere($param, $source['table']),
+                    'where' => ($bySource ? ['src_meta_id' => $model] : []) + self::lineWhere($param, $source['existing']),
                     'amount' => self::amountColumns($amount, $source['columns']),
                     'total_field' => $param->json_config['total_field'] ?? null,
                     'details' => $this->details($child, $parents),
@@ -1380,12 +1383,12 @@ class MetaDataController extends Controller
      *
      * @return array<string, mixed>
      */
-    private static function lineWhere(MetaParam $param, string $table): array
+    private static function lineWhere(MetaParam $param, array $existing): array
     {
         $where = $param->json_config['where'] ?? [];
         abort_unless(is_array($where) && ($where === [] || ! array_is_list($where)), 422, __('The detail ":field" has a "where" that is not {column: value}.', ['field' => $param->field_path]));
         foreach ($where as $column => $value) {
-            abort_unless(is_string($column) && Schema::hasColumn($table, $column) && ($value === null || is_scalar($value)), 422,
+            abort_unless(is_string($column) && in_array($column, $existing, true) && ($value === null || is_scalar($value)), 422,
                 __('The detail ":field" filters its lines by ":column", which its line table does not have.', ['field' => $param->field_path, 'column' => $column]));
         }
 
@@ -1474,6 +1477,8 @@ class MetaDataController extends Controller
             $existing = self::detailLines($detail)->where($fk, $id)->pluck($s['key'])->map(fn ($k) => (int) $k)->all();
             $fixed = array_filter($detail['where'], fn ($v) => $v !== null && $v !== '!null');
             $kept = [];
+            $new = [];
+            $made = $changed = $hasFlow = null;
             $subFields = array_flip(array_column($detail['details'], 'field'));
 
             foreach ($lines[$detail['field']] as $line) {
@@ -1486,14 +1491,30 @@ class MetaDataController extends Controller
                 $line[$fk] = $id;
 
                 if ($lineId && in_array($lineId, $existing, true)) {
-                    DB::table($s['table'])->where($s['key'], $lineId)->update($line + $this->timestamps($s['table'], false, $user));
+                    DB::table($s['table'])->where($s['key'], $lineId)->update($line + ($changed ??= $this->timestamps($s, false, $user)));
                     $kept[] = $lineId;
                     $this->saveLines($s, $detail['details'], $subLines, $lineId, $user);
                 } else {
-                    $lineId = (int) DB::table($s['table'])->insertGetId($line + $this->timestamps($s['table'], true, $user));
+                    $line += $made ??= $this->timestamps($s, true, $user);
+                    $hasFlow ??= ProcessFlow::has($detail['meta']);
+                    // Nothing follows from the new line, so its id isn't needed: they are added together.
+                    if (! $hasFlow && $detail['details'] === []) {
+                        $new[] = $line;
+
+                        continue;
+                    }
+                    $lineId = (int) DB::table($s['table'])->insertGetId($line);
                     $this->saveLines($s, $detail['details'], $subLines, $lineId, $user);
                     // A new line runs its line form's process flow, as saving that form would, in the same transaction.
-                    ProcessFlow::run($detail['meta'], DB::table($s['table'])->where($s['key'], $lineId)->first(), $user);
+                    if ($hasFlow) {
+                        ProcessFlow::run($detail['meta'], DB::table($s['table'])->where($s['key'], $lineId)->first(), $user);
+                    }
+                }
+            }
+            // One insert takes lines with the same columns; a column a line leaves out keeps the table's default.
+            foreach (collect($new)->chunkWhile(fn (array $line, int $i, $chunk) => array_keys($line) === array_keys($chunk->last())) as $alike) {
+                foreach ($alike->chunk(200) as $chunk) {
+                    DB::table($s['table'])->insert($chunk->values()->all());
                 }
             }
 
@@ -1632,7 +1653,7 @@ class MetaDataController extends Controller
             $columns[] = 'status_id';
         }
 
-        return ['query' => null, 'table' => $table, 'columns' => $columns, 'key' => $key, 'params' => $params];
+        return ['query' => null, 'table' => $table, 'columns' => $columns, 'existing' => $existing, 'key' => $key, 'params' => $params];
     }
 
     /**
@@ -1769,14 +1790,14 @@ class MetaDataController extends Controller
     }
 
     /** When a record is saved, and, on a model's table, by whom and for which company. */
-    private function timestamps(string $table, bool $creating, ?User $user): array
+    private function timestamps(array $source, bool $creating, ?User $user): array
     {
         $now = now();
-        $values = ModelColumns::stamp($table, $creating, $user);
-        if (Schema::hasColumn($table, 'updated_at')) {
+        $values = ModelColumns::stamp($source['table'], $creating, $user);
+        if (in_array('updated_at', $source['existing'], true)) {
             $values['updated_at'] = $now;
         }
-        if ($creating && Schema::hasColumn($table, 'created_at')) {
+        if ($creating && in_array('created_at', $source['existing'], true)) {
             $values['created_at'] = $now;
         }
 

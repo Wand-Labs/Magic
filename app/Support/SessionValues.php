@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\SessionValue;
 use App\Models\User;
+use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -23,8 +24,30 @@ class SessionValues
 {
     private const VERSION_KEY = 'session_values:version';
 
+    /** @var array<int, array<string, mixed>>|null by user id, while held() runs */
+    private static ?array $held = null;
+
+    /** Reads each user's values and settings at most once while $work runs: for checking many lines, which changes neither. */
+    public static function held(Closure $work): mixed
+    {
+        if (self::$held !== null) {
+            return $work();
+        }
+        self::$held = [];
+        try {
+            return $work();
+        } finally {
+            self::$held = null;
+        }
+    }
+
     /** @return array<string, mixed> path => value for this user, and their settings (UserSettings::named), which are never cached */
     public static function for(?User $user): array
+    {
+        return self::$held === null ? self::read($user) : self::$held[$user->id ?? 0] ??= self::read($user);
+    }
+
+    private static function read(?User $user): array
     {
         if (! $user) {
             // Every name is there, empty, so a guest's request can't supply one (see NamedSql::builtins).
@@ -39,7 +62,7 @@ class SessionValues
     {
         Cache::forget(self::key($user));
 
-        return self::for($user);
+        return self::read($user);
     }
 
     public static function forget(User $user): void

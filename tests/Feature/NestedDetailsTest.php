@@ -66,6 +66,52 @@ class NestedDetailsTest extends TestCase
         $this->assertCount(1, $deliveryQueries);
     }
 
+    public function test_a_save_sends_as_many_queries_for_many_lines_as_for_few(): void
+    {
+        // What the form reads once and keeps (languages, settings) is read before counting.
+        $save = fn (int $deliveries) => $this->postJson("/api/metas/{$this->form}/data", $this->order([
+            $this->line('IT-002', 5, array_map(fn (int $n) => ['delivery_date' => '2026-10-25', 'quantity' => $n], range(1, $deliveries))),
+        ]))->assertCreated()->assertJsonCount($deliveries, 'lines.0.deliveries');
+        $save(1);
+
+        $count = function (int $deliveries) use ($save): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $save($deliveries);
+
+            return count(DB::getQueryLog());
+        };
+
+        $this->assertSame($count(2), $count(30));
+    }
+
+    public function test_new_lines_keep_their_order_whatever_columns_each_sends(): void
+    {
+        $deliveries = [
+            ['delivery_date' => '2026-10-25', 'quantity' => 1],
+            ['delivery_date' => '2026-10-25', 'quantity' => 2, 'note' => 'Call first'],
+            ['quantity' => 3, 'delivery_date' => '2026-10-25'],
+            ['delivery_date' => '2026-10-25', 'quantity' => 4],
+        ];
+        $order = $this->postJson("/api/metas/{$this->form}/data", $this->order([$this->line('IT-002', 5, $deliveries)]))->assertCreated()->json();
+
+        $saved = collect($order['lines'][0]['deliveries'])->sortBy('id')->values();
+        $this->assertSame([1, 2, 3, 4], $saved->map(fn (array $d) => (int) $d['quantity'])->all());
+        $this->assertSame([null, 'Call first', null, null], $saved->pluck('note')->all());
+    }
+
+    public function test_a_line_pointing_at_no_record_is_refused_and_the_others_are_not(): void
+    {
+        $response = $this->postJson("/api/metas/{$this->form}/data", $this->order([
+            $this->line('IT-002', 1),
+            ['item_id' => 999999] + $this->line('IT-002', 1),
+            ['item_id' => 'abc'] + $this->line('IT-002', 1),
+            $this->line('OF-002', 1),
+        ]))->assertUnprocessable();
+
+        $this->assertSame(['lines.1.item_id', 'lines.2.item_id'], array_keys($response->json('errors')));
+    }
+
     public function test_changing_lines_keeps_changes_and_removes_dropped_lines_with_their_own(): void
     {
         $order = $this->postJson("/api/metas/{$this->form}/data", $this->order([

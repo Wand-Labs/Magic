@@ -45,17 +45,17 @@ class Translations
     public static function languages(): array
     {
         // Before the migration there is nothing to remember, and nothing is kept.
-        if (! Cache::has('languages') && ! Schema::hasTable('languages')) {
+        if (! Cache::memo()->has('languages') && ! Schema::hasTable('languages')) {
             return [];
         }
 
-        return Cache::rememberForever('languages', fn () => Language::orderBy('order_number')->orderBy('id')
+        return Cache::memo()->rememberForever('languages', fn () => Language::orderBy('order_number')->orderBy('id')
             ->get(['id', 'code', 'name', 'is_source', 'is_default', 'is_active', 'order_number'])->toArray());
     }
 
     public static function forgetLanguages(): void
     {
-        Cache::forget('languages');
+        Cache::memo()->forget('languages');
     }
 
     /** The language labels are written in. */
