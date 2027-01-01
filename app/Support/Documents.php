@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Http\Controllers\Api\V1\MetaDataController;
+use App\Jobs\KeepRecordPdfs;
 use App\Models\Meta;
 use App\Models\MetaParam;
 use App\Models\User;
@@ -969,19 +970,29 @@ class Documents
     }
 
     /**
-     * A record was saved through a form: each of the form's document fields keeps the PDF its
-     * report prints now (json_config.keep_pdf false: not). A PDF that cannot be made leaves
-     * the field as it was and does not undo the save.
+     * A record was saved through a form: the queue makes the PDFs its document fields keep (keep()).
      */
     public static function keepFor(Meta $form, string $table, int $recordId, ?User $user): void
     {
-        if (AppTester::running()) {
-            return;
+        if (! AppTester::running() && self::keepers($form)->isNotEmpty()) {
+            KeepRecordPdfs::dispatch($form->id, $table, $recordId, $user?->id)->afterCommit();
         }
-        foreach (MetaParam::where('main_meta_id', $form->id)->where('data_type', Contents::DOCUMENT)->whereNotNull('ref_meta_id')->get() as $param) {
-            if (($param->json_config['keep_pdf'] ?? true) === false) {
-                continue;
-            }
+    }
+
+    /** @return Collection<int, MetaParam> the form's document fields that keep a PDF (json_config.keep_pdf false: not) */
+    private static function keepers(Meta $form): Collection
+    {
+        return MetaParam::where('main_meta_id', $form->id)->where('data_type', Contents::DOCUMENT)->whereNotNull('ref_meta_id')->get()
+            ->reject(fn (MetaParam $param) => ($param->json_config['keep_pdf'] ?? true) === false);
+    }
+
+    /**
+     * Each of the form's document fields keeps the PDF its report prints now. A PDF that cannot be
+     * made leaves the field as it was.
+     */
+    public static function keep(Meta $form, string $table, int $recordId, ?User $user): void
+    {
+        foreach (self::keepers($form) as $param) {
             try {
                 $report = Meta::find($param->ref_meta_id);
                 if ($report?->type?->code !== 'report') {

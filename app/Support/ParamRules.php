@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Models\Meta;
 use App\Models\MetaParam;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
@@ -41,6 +42,7 @@ class ParamRules
     {
         $rules = [];
         $managed = self::managed($table);
+        $lookups = self::lookupTables($params);
 
         foreach ($params as $param) {
             $column = $param->field_path;
@@ -109,8 +111,10 @@ class ParamRules
 
             // A lookup must point at a record that exists in the lookup meta's table.
             if ($param->is_select && $param->ref_meta_id) {
-                $refTable = self::lookupTable($param);
-                if ($refTable) {
+                $refTable = $lookups[$param->ref_meta_id] ?? null;
+                if ($refTable && $param->data_type === 'integer' && str_contains($prefix, '*')) {
+                    $rule[] = new LineLookup($refTable, $param->valueField(), $prefix.$column);
+                } elseif ($refTable) {
                     $rule[] = Rule::exists($refTable, $param->valueField())->where(fn ($q) => ModelColumns::forCompany($q, $refTable));
                 }
             }
@@ -127,5 +131,25 @@ class ParamRules
         $refTable = Meta::whereKey($param->ref_meta_id)->value('table_name');
 
         return $refTable && ! in_array(strtolower($refTable), MetaDataController::BLOCKED_TABLES, true) && Schema::hasTable($refTable) ? $refTable : null;
+    }
+
+    /**
+     * lookupTable() of all these params' lookups at once.
+     *
+     * @param  Collection<int, MetaParam>  $params
+     * @return array<int, string> by the lookup's meta id
+     */
+    private static function lookupTables(Collection $params): array
+    {
+        $ids = $params->filter(fn (MetaParam $p) => $p->is_select && $p->ref_meta_id)->pluck('ref_meta_id')->unique();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+        $tables = Meta::whereKey($ids)->pluck('table_name', 'id')
+            ->filter(fn (?string $table) => $table && ! in_array(strtolower($table), MetaDataController::BLOCKED_TABLES, true));
+        $existing = DB::table('information_schema.tables')->whereRaw('table_schema = '.(DbDialect::isMysql() ? 'database()' : 'current_schema()'))
+            ->where('table_type', 'BASE TABLE')->whereIn('table_name', $tables->unique()->values())->pluck('table_name as name')->all();
+
+        return $tables->filter(fn (string $table) => in_array($table, $existing, true))->all();
     }
 }

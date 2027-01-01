@@ -45,6 +45,12 @@ class ProcessFlow
 
     private static int $depth = 0;
 
+    /** Whether saving this form or model runs any steps. */
+    public static function has(Meta $main): bool
+    {
+        return MetaProcessWorkflow::where('main_process_id', $main->id)->exists();
+    }
+
     /**
      * @param  int|null  $statusId  the status the record moved into; null when it was just made
      * @return list<array{step_id: int, process_id: int, process: string, id: mixed}> what each step saved

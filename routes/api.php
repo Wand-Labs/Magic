@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\ExcelImportController;
 use App\Http\Controllers\Api\V1\ExcelStructureController;
 use App\Http\Controllers\Api\V1\ExchangeRatesController;
+use App\Http\Controllers\Api\V1\FormDocumentController;
 use App\Http\Controllers\Api\V1\GeneralLedgerController;
 use App\Http\Controllers\Api\V1\GoogleAuthController;
 use App\Http\Controllers\Api\V1\GridWidgetViewController;
@@ -394,6 +395,8 @@ $publicRoutes = function () {
     Route::get('/metas/{meta}', [MetaController::class, 'show'])->whereNumber('meta');
     Route::get('/metas/{meta}/params', [MetaParamController::class, 'index']);
     Route::get('/metas/{meta}/actions', [MetaActionController::class, 'index']);
+    // A form with its line forms, lookups and record, in one answer.
+    Route::get('/metas/{meta}/document', FormDocumentController::class);
     Route::get('/workflows/{meta}', [WorkflowController::class, 'show']);
     // Menu styles, so a portal app keeps its own menu for guests too (MenuStyleController).
     Route::get('/menu-styles', [MenuStyleController::class, 'index']);
