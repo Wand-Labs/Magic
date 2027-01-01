@@ -17,14 +17,15 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Report metas as PDF documents (see Documents): their designed layout, a preview of a
- * layout being designed, a record (or several) as a PDF, and the images a layout places.
+ * layout being designed, a record (or several) as a PDF, and the images a layout places. A
+ * statement meta prints as one PDF of its rows, in the bands of its layout.
  */
 class DocumentController extends Controller
 {
     /** GET /metas/{meta}/layout — the saved layout, or a starter one made from the params. */
     public function show(Request $request, Meta $meta): JsonResponse
     {
-        $this->report($meta);
+        $this->laidOut($meta);
         Access::require($request->user(), $meta, 'view');
 
         return response()->json(['layout' => Documents::layoutOf($meta), 'saved' => is_array(Documents::settings($meta)['layout'] ?? null)]);
@@ -33,14 +34,14 @@ class DocumentController extends Controller
     /** PUT /metas/{meta}/layout */
     public function save(Request $request, Meta $meta): JsonResponse
     {
-        $this->report($meta);
+        $this->laidOut($meta);
         Access::requireAdmin($request->user());
         $request->validate([
             'layout' => ['required', 'array'],
             'title' => ['sometimes', 'nullable', 'string', 'max:120'],
             'number_field' => ['sometimes', 'nullable', 'string', 'max:64'],
         ]);
-        $layout = Documents::normalize($request->input('layout'));
+        $layout = Documents::arranged($meta, $request->input('layout'));
         $settings = array_merge(Documents::settings($meta), ['layout' => $layout], $request->only(['title', 'number_field']));
         $meta->update(['json_config' => $meta->isModel() ? array_merge($meta->json_config ?? [], ['report' => $settings]) : $settings]);
 
@@ -50,13 +51,36 @@ class DocumentController extends Controller
     /** POST /metas/{meta}/layout/preview — a layout not yet saved as a PDF, of a record or of sample values. */
     public function preview(Request $request, Meta $meta): Response
     {
-        $this->report($meta);
+        $this->laidOut($meta);
         Access::requireAdmin($request->user());
         $request->validate(['layout' => ['required', 'array'], 'record_id' => ['nullable', 'string', 'max:64']]);
-        $layout = Documents::normalize($request->input('layout'));
-        $record = $request->filled('record_id') ? Documents::record($meta, $request->input('record_id'), $request->user()) : Documents::sample($meta);
+        $layout = Documents::arranged($meta, $request->input('layout'));
+        $record = match (true) {
+            $meta->type->code === 'statement' => $this->previewed($request, $meta),
+            $request->filled('record_id') => Documents::record($meta, $request->input('record_id'), $request->user()),
+            default => Documents::sample($meta) + ['session' => Documents::session($request->user())],
+        };
 
         return $this->pdf(Documents::pdf($meta, $layout, [$record]), 'preview.pdf', false);
+    }
+
+    /** A statement's first rows to preview its layout with, or sample ones where it has none or waits for its filters. */
+    private function previewed(Request $request, Meta $meta): array
+    {
+        $rows = array_slice(app(MetaDataController::class)->statement($request, $meta)->getData(true)['rows'], 0, 200);
+
+        return Documents::statement($meta, $rows ?: array_fill(0, 3, Documents::sample($meta)['values']), [], $request->user());
+    }
+
+    /** GET /metas/{meta}/statement/pdf?search=&filter[field]=&download=1 — a statement in its layout, filtered as on screen. */
+    public function statement(Request $request, Meta $meta): Response
+    {
+        $data = app(MetaDataController::class)->statement($request, $meta)->getData(true);
+        abort_if($data['missing_filters'] !== [], 422, __('Fill in :fields before printing.', ['fields' => implode(', ', $data['missing_filters'])]));
+        abort_if(count($data['rows']) > Documents::MAX_ROWS, 422, __('More than :max records match. Narrow the filters and print again.', ['max' => number_format(Documents::MAX_ROWS)]));
+        $record = Documents::statement($meta, $data['rows'], array_merge((array) $request->query('scope'), (array) $request->query('filter')), $request->user());
+
+        return $this->pdf(Documents::pdf($meta, Documents::layoutOf($meta), [$record]), Documents::fileName($meta, ['values' => []]), $request->boolean('download'));
     }
 
     /** GET /metas/{meta}/data/{id}/pdf?download=1 */
@@ -99,7 +123,7 @@ class DocumentController extends Controller
             ->merge(MetaParam::where('main_meta_id', $report->id)->get())
             ->unique('field_path')->values();
         $layout = Documents::layoutOf($report);
-        $record = Documents::recordFrom($params, array_merge($saved, $request->input('values')));
+        $record = Documents::recordFrom($params, array_merge($saved, $request->input('values')), $request->user());
 
         return response()->json(['report_meta_id' => $report->id, 'layout' => $layout, 'shown' => (object) Documents::resolved($layout, $record)]);
     }
@@ -107,7 +131,7 @@ class DocumentController extends Controller
     /** POST /metas/{meta}/document-assets — a logo, stamp or signature image for the layout. */
     public function upload(Request $request, Meta $meta): JsonResponse
     {
-        $this->report($meta);
+        $this->laidOut($meta);
         Access::requireAdmin($request->user());
         $request->validate(['file' => ['required', 'file', 'mimes:png,jpg,jpeg,gif', 'max:5120']]);
         $file = $request->file('file');
@@ -125,6 +149,11 @@ class DocumentController extends Controller
         abort_unless(preg_match('/^[0-9a-f-]{36}\.(png|jpe?g|gif)$/', $name) && Storage::disk('local')->exists($path), 404);
 
         return Storage::disk('local')->response($path, null, ['Cache-Control' => 'private, max-age=86400']);
+    }
+
+    private function laidOut(Meta $meta): void
+    {
+        abort_unless(Documents::prints($meta) || $meta->type?->code === 'statement', 422, 'Only report, statement and model metas print as documents.');
     }
 
     private function report(Meta $meta): void

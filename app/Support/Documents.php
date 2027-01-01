@@ -21,11 +21,17 @@ use Illuminate\Support\Str;
  *    next page and repeats its heading there
  *  - text: flowing text, e.g. a contract's clauses, broken over pages as needed
  *
+ * A statement meta prints the same way, its sections in a fixed order (see arranged): the
+ * report header, each group level's header, the table of its rows, each level's footer and the
+ * report footer, each a free band with a role. A band reads the rows it covers as {rows.count},
+ * {rows.sum.amount}, and the first of them as fields; {filters} says what it was filtered by.
+ *
  * Elements: text (with {placeholders}), field (one value), image (an uploaded logo or
  * stamp), line, box, signature (who signs, a line, a name, an optional signature image)
  * and page (page numbers). Placeholders: {field}, {field|format}, {lines.count},
- * {lines.sum.amount}, {today}, {page} and {pages}; formats: text, number, integer, money,
- * date, datetime, words (the amount in words).
+ * {lines.count.field}, {lines.sum.amount} (also avg, min, max), {today}, {page}, {pages} and the
+ * session values ({user_name}, {user_id}, {sessionemployeeid}, …) of who prints; formats: text,
+ * number, integer, money, date, datetime, words (the amount in words).
  */
 class Documents
 {
@@ -48,6 +54,15 @@ class Documents
     private const ASSET_NAME = '/^([0-9a-f-]{36}\.(png|jpe?g|gif)|design:[A-Za-z0-9]{40})$/';
 
     private const MAX_RECORDS = 100;
+
+    /** Rows a statement prints: more of them take the PDF past half a minute and the image's memory limit. */
+    public const MAX_ROWS = 2000;
+
+    /** Where the number of pages goes, once known (see pdf). */
+    private const PAGES = '<span class="pgs"></span>';
+
+    /** What a statement's bands print around: the whole report, or each group of a level. */
+    private const ROLES = ['report_header', 'group_header', 'group_footer', 'report_footer'];
 
     // ---------------------------------------------------------------- layout
 
@@ -101,11 +116,14 @@ class Documents
         $id = self::id($s['id'] ?? null);
 
         return match ($s['kind'] ?? null) {
-            'free' => ['id' => $id, 'kind' => 'free'] + self::band($s, 1, 600),
+            'free' => in_array($s['role'] ?? null, self::ROLES, true)
+                ? ['id' => $id, 'kind' => 'free', 'role' => $s['role'], 'group' => self::str($s['group'] ?? '', 64)] + self::band($s, 0, 600)
+                : ['id' => $id, 'kind' => 'free'] + self::band($s, 1, 600),
             'table' => [
                 'id' => $id,
                 'kind' => 'table',
                 'detail' => self::str($s['detail'] ?? '', 64),
+                'heading' => (bool) ($s['heading'] ?? true),
                 'numbered' => (bool) ($s['numbered'] ?? true),
                 'border' => (bool) ($s['border'] ?? true),
                 'font_size' => self::num($s['font_size'] ?? 0, 0, 24),
@@ -204,6 +222,97 @@ class Documents
     }
 
     /**
+     * A layout for this meta, checked (see normalize). A statement's sections are its bands in
+     * print order around its rows, for the columns it groups by now: a band not saved yet is
+     * there with no height, one of a column it no longer groups by is left out.
+     */
+    public static function arranged(Meta $meta, array $layout): array
+    {
+        $layout = self::normalize($layout);
+        if ($meta->type?->code !== 'statement') {
+            return $layout;
+        }
+        $sections = collect($layout['sections']);
+        $band = fn (string $role, string $group = '') => $sections->first(fn ($s) => ($s['role'] ?? null) === $role && $s['group'] === $group)
+            ?? self::section(['kind' => 'free', 'role' => $role, 'group' => $group]);
+        $groups = self::groups($meta);
+
+        return ['sections' => [
+            $band('report_header'),
+            ...array_map(fn ($g) => $band('group_header', $g), $groups),
+            ['detail' => 'rows'] + ($sections->firstWhere('kind', 'table') ?? self::section(['kind' => 'table', 'numbered' => false])),
+            ...array_map(fn ($g) => $band('group_footer', $g), array_reverse($groups)),
+            $band('report_footer'),
+        ]] + $layout;
+    }
+
+    /** @return list<string> the columns a statement groups by, outer first */
+    private static function groups(Meta $meta): array
+    {
+        return array_values(array_unique(array_filter((array) ($meta->json_config['group_by'] ?? []), fn ($g) => is_string($g) && $g !== '')));
+    }
+
+    /**
+     * A first layout for a statement: its name and filters, each group's value and row count,
+     * its columns, and the totals of its columns (json_config.aggregate) under them.
+     */
+    private static function statementStarter(Meta $meta): array
+    {
+        $params = MetaParam::where('main_meta_id', $meta->id)->orderBy('order_number')->get()->keyBy('field_path');
+        $groups = self::groups($meta);
+        $numeric = fn ($p) => in_array($p->data_type, ['integer', 'decimal'], true) && ! $p->is_select;
+        $format = fn ($p) => ['decimal' => 'number', 'date' => 'date', 'datetime' => 'datetime'][$p->is_select ? '' : $p->data_type] ?? 'text';
+        $shown = $params->filter(fn ($p) => $p->is_show && ! in_array($p->field_path, $groups, true) && ! in_array($p->data_type, [...self::LINES, 'signature', 'button'], true))->values();
+        $columns = $shown->map(fn ($p) => ['field' => $p->field_path, 'label' => $p->label_name ?: $p->field_path, 'width' => $numeric($p) ? 2 : 3, 'align' => $numeric($p) ? 'right' : 'left', 'format' => $format($p)])->all();
+
+        $width = 180;
+        $mm = $width / (array_sum(array_column($columns, 'width')) ?: 1);
+        // Each total under its column, 1.5 mm in as the cells are; the label before the first, or in it.
+        $totals = function (string $label) use ($shown, $columns, $mm, $width, $format) {
+            $text = fn (float $x, float $w, string $text, string $align = 'left') => ['type' => 'text', 'x' => $x + 1.5, 'y' => 1, 'w' => $w - 3, 'h' => 5, 'text' => $text, 'style' => ['bold' => true, 'align' => $align]];
+            $out = [];
+            $x = 0;
+            foreach ($shown as $i => $p) {
+                $w = $columns[$i]['width'] * $mm;
+                if ($how = $p->json_config['aggregate'] ?? null) {
+                    $total = "{rows.{$how}.{$p->field_path}|".($how === 'count' ? 'integer' : $format($p)).'}';
+                    if (! $out && $x > 0) {
+                        $out[] = $text(0, $x, $label);
+                    }
+                    $out[] = $text($x, $w, $out ? $total : "{$label}: {$total}", $columns[$i]['align']);
+                }
+                $x += $w;
+            }
+
+            return $out ? ['height' => 9, 'elements' => [['type' => 'line', 'x' => 0, 'y' => 0, 'w' => $width, 'h' => 0], ...$out]] : [];
+        };
+
+        $sections = [
+            ['kind' => 'free', 'role' => 'report_header', 'height' => 18, 'elements' => [
+                ['type' => 'text', 'x' => 0, 'y' => 0, 'w' => $width, 'h' => 9, 'text' => $meta->label_name ?: $meta->name, 'style' => ['font_size' => 16, 'bold' => true]],
+                ['type' => 'text', 'x' => 0, 'y' => 10, 'w' => $width, 'h' => 5, 'text' => '{filters}', 'style' => ['color' => '#667085']],
+            ]],
+            ['kind' => 'table', 'numbered' => false, 'border' => false, 'columns' => $columns],
+            ['kind' => 'free', 'role' => 'report_footer'] + $totals('Grand total'),
+        ];
+        foreach ($groups as $level => $g) {
+            $p = $params[$g] ?? null;
+            $sections[] = ['kind' => 'free', 'role' => 'group_header', 'group' => $g, 'height' => 8, 'elements' => [
+                ['type' => 'text', 'x' => $level * 4, 'y' => 1.5, 'w' => $width - $level * 4, 'h' => 6, 'text' => ($p?->label_name ?: $g).": {{$g}|".($p ? $format($p) : 'text').'} ({rows.count})', 'style' => ['bold' => true, 'font_size' => 10]],
+            ]];
+            $sections[] = ['kind' => 'free', 'role' => 'group_footer', 'group' => $g] + $totals(($p?->label_name ?: $g).' total');
+        }
+
+        return self::arranged($meta, [
+            'footer' => ['height' => 8, 'elements' => [
+                ['type' => 'text', 'x' => 0, 'y' => 3, 'w' => 90, 'h' => 5, 'text' => '{today} {user_name}', 'style' => ['color' => '#667085', 'font_size' => 7]],
+                ['type' => 'page', 'x' => 90, 'y' => 3, 'w' => 90, 'h' => 5, 'text' => 'Page {page} of {pages}', 'style' => ['align' => 'right', 'color' => '#667085', 'font_size' => 7]],
+            ]],
+            'sections' => $sections,
+        ]);
+    }
+
+    /**
      * A first layout for a report meta, from its params and its older settings (title,
      * number_field, issuer, note): heading, fields in two columns, each detail's lines,
      * totals, signatures and the note, on A4.
@@ -291,7 +400,7 @@ class Documents
         ]);
     }
 
-    /** Whether records of this meta print as documents: a report's, and a model's own. */
+    /** Whether records of this meta print as documents: a report's, and a model's own (a statement prints as a whole). */
     public static function prints(?Meta $meta): bool
     {
         return $meta?->type?->code === 'report' || (bool) $meta?->isModel();
@@ -308,7 +417,11 @@ class Documents
     {
         $layout = self::settings($meta)['layout'] ?? null;
 
-        return is_array($layout) ? self::normalize($layout) : self::starter($meta);
+        return match (true) {
+            is_array($layout) => self::arranged($meta, $layout),
+            $meta->type?->code === 'statement' => self::statementStarter($meta),
+            default => self::starter($meta),
+        };
     }
 
     // ---------------------------------------------------------------- data
@@ -329,7 +442,47 @@ class Documents
             }
         }
 
-        return self::recordFrom($params, $row);
+        return self::recordFrom($params, $row, $user);
+    }
+
+    /** What {user_name}, {user_id} and the session values are for who prints. */
+    public static function session(?User $user): array
+    {
+        return ['user_name' => $user?->name] + NamedSql::builtins($user);
+    }
+
+    /**
+     * A statement as its bands read it: its rows, and the values it was filtered by.
+     *
+     * @param  list<array<string, mixed>>  $rows  in group order
+     * @param  array<string, mixed>  $filters
+     * @return array{values: array, names: array, lines: array<string, list<array{values: array, names: array}>>, session: array}
+     */
+    public static function statement(Meta $meta, array $rows, array $filters, ?User $user): array
+    {
+        $params = MetaParam::where('main_meta_id', $meta->id)->get();
+        $filters = array_filter($filters, fn ($v) => is_scalar($v) && $v !== '');
+        $names = self::names($params, collect([...$rows, $filters]));
+        $given = $names[count($rows)] ?? [];
+        $labels = $params->pluck('label_name', 'field_path');
+        $said = array_map(fn ($field, $v) => ($labels[$field] ?? '' ?: $field).': '.($given[$field] ?? $v), array_keys($filters), $filters);
+
+        return self::over(
+            ['values' => $filters + ['filters' => implode(' · ', $said)], 'names' => $given, 'session' => self::session($user)],
+            array_map(fn ($row, $i) => ['values' => $row, 'names' => $names[$i] ?? []], $rows, array_keys($rows)),
+        );
+    }
+
+    /** A record over these rows of it: their first one's values before its own. */
+    private static function over(array $record, array $rows): array
+    {
+        $first = $rows[0] ?? ['values' => [], 'names' => []];
+
+        return [
+            'values' => $first['values'] + $record['values'],
+            'names' => $first['names'] + array_diff_key($record['names'], $first['values']),
+            'lines' => ['rows' => $rows],
+        ] + $record;
     }
 
     /**
@@ -358,9 +511,9 @@ class Documents
      * a saved record, or a form's values not saved yet.
      *
      * @param  Collection<int, MetaParam>  $params
-     * @return array{values: array, names: array, lines: array<string, list<array{values: array, names: array}>>}
+     * @return array{values: array, names: array, html: array<string, string>, lines: array<string, list<array{values: array, names: array}>>, session: array}
      */
-    public static function recordFrom(Collection $params, array $row): array
+    public static function recordFrom(Collection $params, array $row, ?User $user): array
     {
         $names = self::names($params, collect([$row]))[0] ?? [];
 
@@ -380,11 +533,14 @@ class Documents
             }, array_values($rows), array_keys(array_values($rows)));
         }
 
-        return ['values' => $row, 'names' => $names, 'lines' => $lines];
+        // Text editors' formatting, for where a field prints alone.
+        $html = array_map(RichText::clean(...), array_filter(array_intersect_key($row, $params->where('render_type', RichText::RENDER_TYPE)->keyBy('field_path')->all()), is_string(...)));
+
+        return ['values' => $row, 'names' => $names, 'html' => $html, 'lines' => $lines, 'session' => self::session($user)];
     }
 
     /**
-     * The names lookups show for each row: [row index => [field => name]].
+     * The names lookups show for each row, and text editors' text: [row index => [field => name]].
      *
      * @param  Collection<int, MetaParam>  $params
      */
@@ -394,6 +550,13 @@ class Documents
         foreach ($params->where('data_type', Connections::TYPE) as $p) {
             foreach ($rows as $i => $row) {
                 $out[$i][$p->field_path] = implode(', ', array_filter(data_get($row, $p->field_path.'.*.label') ?? []));
+            }
+        }
+        foreach ($params->where('render_type', RichText::RENDER_TYPE) as $p) {
+            foreach ($rows as $i => $row) {
+                if (is_string($row[$p->field_path] ?? null)) {
+                    $out[$i][$p->field_path] = RichText::plain($row[$p->field_path]);
+                }
             }
         }
         foreach ($params->filter(fn (MetaParam $p) => $p->is_select && $p->ref_meta_id) as $p) {
@@ -433,10 +596,21 @@ class Documents
         $page = $layout['page'];
         [$w, $h] = self::SIZES[$page['size']];
 
-        return Pdf::setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false, 'isFontSubsettingEnabled' => true, 'defaultFont' => self::FONTS[$page['font']]])
-            ->setPaper([0, 0, $w * 72 / 25.4, $h * 72 / 25.4], $page['orientation'])
-            ->loadHTML(self::html($meta, $layout, $records))
-            ->output();
+        $rendered = function (string $html) use ($page, $w, $h) {
+            $pdf = Pdf::setOption(['isRemoteEnabled' => false, 'isPhpEnabled' => false, 'isFontSubsettingEnabled' => true, 'defaultFont' => self::FONTS[$page['font']]])
+                ->setPaper([0, 0, $w * 72 / 25.4, $h * 72 / 25.4], $page['orientation'])
+                ->loadHTML($html);
+            $pdf->render();
+
+            return $pdf;
+        };
+        $html = self::html($meta, $layout, $records);
+        if (str_contains($html, self::PAGES)) {
+            // dompdf has no counter for the number of pages: a first run counts them.
+            $html = str_replace(self::PAGES, (string) $rendered($html)->getDomPDF()->getCanvas()->get_page_count(), $html);
+        }
+
+        return $rendered($html)->output();
     }
 
     /** The HTML the PDF is made from. */
@@ -461,10 +635,13 @@ class Documents
             .'.el { position: absolute; overflow: hidden; }'
             .'#header { position: fixed; left: 0; right: 0; top: -'.$header['height'].'mm; height: '.$header['height'].'mm; }'
             .'#footer { position: fixed; left: 0; right: 0; bottom: -'.$footer['height'].'mm; height: '.$footer['height'].'mm; }'
-            .'.pg:after { content: counter(page); } .pgs:after { content: counter(pages); }'
+            .'.pg:after { content: counter(page); }'
             .'table.lines { width: 100%; border-collapse: collapse; } table.lines th { font-weight: bold; text-align: left; }'
             .'table.lines td, table.lines th { padding: 1.2mm 1.5mm; vertical-align: top; } table.lines tr { page-break-inside: avoid; }'
-            .'thead { display: table-header-group; } .text-section p { margin: 0 0 1.5mm 0; }'
+            .'thead { display: table-header-group; } .text-section p, .rich p, .rich ul, .rich ol, .rich table { margin: 0 0 1.5mm 0; }'
+            .'.rich h1, .rich h2, .rich h3, .rich h4 { margin: 0 0 1.5mm 0; font-size: 1.15em; } .rich h1, .rich h2 { font-size: 1.4em; } .rich ul, .rich ol { padding-left: 5mm; }'
+            .'.rich blockquote { margin: 0 0 1.5mm 0; padding-left: 3mm; border-left: 1.5pt solid #d0d5dd; }'
+            .'.rich table { border-collapse: collapse; } .rich td, .rich th { border: 0.5pt solid #98a2b3; padding: 0.8mm 1.2mm; text-align: left; }'
             .'</style></head><body>'
             .($header['height'] > 0 ? '<div id="header">'.self::backgroundHtml($meta, $header, $page).self::elementsHtml($meta, $header['elements'], $first, $page).'</div>' : '')
             .($footer['height'] > 0 ? '<div id="footer">'.self::backgroundHtml($meta, $footer, $page).self::elementsHtml($meta, $footer['elements'], $first, $page).'</div>' : '')
@@ -495,16 +672,51 @@ class Documents
     private static function sections(Meta $meta, array $layout, array $record): string
     {
         $page = $layout['page'];
+        if ($meta->type?->code === 'statement') {
+            return self::statementSections($meta, $layout['sections'], $record, $page);
+        }
         $html = '';
         foreach ($layout['sections'] as $s) {
             $html .= match ($s['kind']) {
-                'free' => '<div class="band" style="height: '.$s['height'].'mm; page-break-inside: avoid">'.self::backgroundHtml($meta, $s, $page).self::elementsHtml($meta, $s['elements'], $record, $page).'</div>',
+                'free' => self::bandHtml($meta, $s, $record, $page),
                 'table' => self::table($s, $record, $page),
                 'text' => self::textSection($s, $record, $page),
             };
         }
 
         return $html;
+    }
+
+    /** A statement's sections (see arranged): the outer band pair around what is between them, once per group of its column. */
+    private static function statementSections(Meta $meta, array $sections, array $record, array $page): string
+    {
+        if (count($sections) === 1) {
+            return ($meta->json_config['show_details'] ?? true) !== false ? self::table($sections[0], $record, $page) : '';
+        }
+        $header = array_shift($sections);
+        $footer = array_pop($sections);
+        $parts = [$record];
+        if ($header['role'] === 'group_header') {
+            // The rows are in group order, so a group ends where its column's value changes.
+            $parts = collect($record['lines']['rows'])
+                ->chunkWhile(fn ($row, $i, $chunk) => (string) ($row['values'][$header['group']] ?? '') === (string) ($chunk->last()['values'][$header['group']] ?? ''))
+                ->map(fn ($rows) => self::over($record, $rows->values()->all()));
+        }
+        $html = '';
+        foreach ($parts as $part) {
+            $html .= self::bandHtml($meta, $header, $part, $page, 'page-break-after: avoid')
+                .self::statementSections($meta, $sections, $part, $page)
+                .self::bandHtml($meta, $footer, $part, $page);
+        }
+
+        return $html;
+    }
+
+    private static function bandHtml(Meta $meta, array $band, array $record, array $page, string $css = ''): string
+    {
+        return $band['height'] > 0
+            ? '<div class="band" style="height: '.$band['height'].'mm; page-break-inside: avoid; '.$css.'">'.self::backgroundHtml($meta, $band, $page).self::elementsHtml($meta, $band['elements'], $record, $page).'</div>'
+            : '';
     }
 
     private static function elementsHtml(Meta $meta, array $elements, array $record, array $page): string
@@ -524,7 +736,7 @@ class Documents
                 'text' => '<div class="el" style="'.$css.self::boxCss($st, $border).'">'.self::lines(self::fill($e['text'], $record, $page)).'</div>',
                 'field' => '<div class="el" style="'.$css.self::boxCss($st, $border).'">'
                     .($e['label'] !== '' ? '<span style="color: #667085; font-weight: normal">'.e($e['label']).' </span>' : '')
-                    .self::lines(self::value($record, $e['field'], $e['format'], $page)).'</div>',
+                    .(isset($record['html'][$e['field']]) ? '<div class="rich">'.$record['html'][$e['field']].'</div>' : self::lines(self::value($record, $e['field'], $e['format'], $page))).'</div>',
                 'line' => '<div class="el" style="left: '.$e['x'].'mm; top: '.$e['y'].'mm; '.($e['h'] > $e['w']
                     ? 'height: '.$e['h'].'mm; width: 0; border-left: '.($border ?? "0.5pt solid {$st['border_color']}").';'
                     : 'width: '.$e['w'].'mm; height: 0; border-top: '.($border ?? "0.5pt solid {$st['border_color']}").';').'"></div>',
@@ -568,23 +780,24 @@ class Documents
         $weights = array_sum(array_column($columns, 'width')) ?: 1;
         $border = $s['border'] ? 'border: 0.5pt solid #98a2b3;' : 'border-bottom: 0.5pt solid #d0d5dd;';
         $size = $s['font_size'] ? "font-size: {$s['font_size']}pt;" : '';
-        $html = '<table class="lines" style="'.$size.'"><thead><tr style="background-color: '.($s['header_bg'] ?: '#ffffff').'">';
-        if ($s['numbered']) {
-            $html .= '<th style="'.$border.' width: 7mm; text-align: center">№</th>';
+        $html = '<table class="lines" style="'.$size.'">';
+        if ($s['heading']) {
+            $html .= '<thead><tr style="background-color: '.($s['header_bg'] ?: '#ffffff').'">'.($s['numbered'] ? '<th style="'.$border.' width: 7mm; text-align: center">№</th>' : '');
+            foreach ($columns as $c) {
+                $html .= '<th style="'.$border.' width: '.round($c['width'] / $weights * 100, 2).'%; text-align: '.$c['align'].'">'.e($c['label']).'</th>';
+            }
+            $html .= '</tr></thead>';
         }
-        foreach ($columns as $c) {
-            $html .= '<th style="'.$border.' width: '.round($c['width'] / $weights * 100, 2).'%; text-align: '.$c['align'].'">'.e($c['label']).'</th>';
-        }
-        $html .= '</tr></thead><tbody>';
+        $html .= '<tbody>';
         $sums = [];
         foreach ($lines as $n => $line) {
-            $html .= '<tr>'.($s['numbered'] ? '<td style="'.$border.' text-align: center">'.($n + 1).'</td>' : '');
+            $html .= '<tr>'.($s['numbered'] ? '<td style="'.$border.' width: 7mm; text-align: center">'.($n + 1).'</td>' : '');
             foreach ($columns as $c) {
                 $raw = $line['values'][$c['field']] ?? null;
                 if ($c['total'] && is_numeric($raw)) {
                     $sums[$c['id']] = ($sums[$c['id']] ?? 0) + (float) $raw;
                 }
-                $html .= '<td style="'.$border.' text-align: '.$c['align'].'">'.self::lines(self::formatted($line['names'][$c['field']] ?? $raw, $c['format'], $page)).'</td>';
+                $html .= '<td style="'.$border.($n ? '' : ' width: '.round($c['width'] / $weights * 100, 2).'%;').' text-align: '.$c['align'].'">'.self::lines(self::formatted($line['names'][$c['field']] ?? $raw, $c['format'], $page)).'</td>';
             }
             $html .= '</tr>';
         }
@@ -606,10 +819,14 @@ class Documents
 
     private static function textSection(array $s, array $record, array $page): string
     {
-        $paragraphs = preg_split('/\n\s*\n/', self::fill($s['text'], $record, $page));
+        $paragraphs = preg_split('/\n\s*\n/', $s['text']);
+        // A paragraph that is one text editor field keeps its formatting.
+        $html = array_map(fn ($p) => $record['html'][trim($p, "{} \n")] ?? null, array_filter($paragraphs, fn ($p) => preg_match('/^\s*\{\w+\}\s*$/', $p)));
 
         return '<div class="text-section" style="margin-top: '.$s['space_before'].'mm; text-align: '.$s['align'].';'.($s['font_size'] ? " font-size: {$s['font_size']}pt;" : '').'">'
-            .implode('', array_map(fn ($p) => '<p>'.self::lines($p).'</p>', $paragraphs)).'</div>';
+            .implode('', array_map(fn ($p, $i) => isset($html[$i])
+                ? '<div class="rich">'.$html[$i].'</div>'
+                : implode('', array_map(fn ($line) => '<p>'.self::lines($line).'</p>', preg_split('/\n\s*\n/', self::fill($p, $record, $page)))), $paragraphs, array_keys($paragraphs))).'</div>';
     }
 
     private static function image(Meta $meta, string $src, float $w, float $h): string
@@ -637,7 +854,7 @@ class Documents
     /** Page numbers: {page} and {pages} become counters the PDF fills in. */
     private static function pageText(string $text): string
     {
-        return str_replace(['{page}', '{pages}'], ['<span class="pg"></span>', '<span class="pgs"></span>'], e($text));
+        return str_replace(['{page}', '{pages}'], ['<span class="pg"></span>', self::PAGES], e($text));
     }
 
     /** Escaped text with its line breaks kept. */
@@ -659,9 +876,16 @@ class Documents
                 return self::formatted(now()->format('Y-m-d H:i:s'), $format ?? ($path === 'today' ? 'date' : 'datetime'), $page);
             }
             // {lines.count}, {lines.sum.amount}
-            if (preg_match('/^([A-Za-z0-9_]+)\.(count|sum)(?:\.([A-Za-z0-9_]+))?$/', $path, $agg) && isset($record['lines'][$agg[1]])) {
+            if (preg_match('/^([A-Za-z0-9_]+)\.(count|sum|avg|min|max)(?:\.([A-Za-z0-9_]+))?$/', $path, $agg) && isset($record['lines'][$agg[1]])) {
                 $rows = $record['lines'][$agg[1]];
-                $value = $agg[2] === 'count' ? count($rows) : array_sum(array_map(fn ($l) => (float) ($l['values'][$agg[3] ?? ''] ?? 0), $rows));
+                $given = isset($agg[3]) ? array_filter(array_map(fn ($l) => $l['values'][$agg[3]] ?? null, $rows), fn ($v) => is_scalar($v) && $v !== '') : $rows;
+                $value = match (true) {
+                    $agg[2] === 'count' => count($given),
+                    $agg[2] === 'sum' => array_sum(array_map(floatval(...), isset($agg[3]) ? $given : [])),
+                    ! isset($agg[3]) || $given === [] => null,
+                    $agg[2] === 'avg' => array_sum(array_map(floatval(...), $given)) / count($given),
+                    default => $agg[2] === 'min' ? min($given) : max($given),
+                };
 
                 return self::formatted($value, $format ?? ($agg[2] === 'count' ? 'integer' : 'number'), $page);
             }
@@ -670,10 +894,10 @@ class Documents
         }, $text);
     }
 
-    /** A field of the record as shown: its lookup's name, or its value, formatted. */
+    /** A field of the record as shown: its lookup's name, or its value, formatted; no such field: a session value. */
     private static function value(array $record, string $field, string $format, array $page): string
     {
-        $raw = $record['names'][$field] ?? ($record['values'][$field] ?? null);
+        $raw = $record['names'][$field] ?? (array_key_exists($field, $record['values']) ? $record['values'][$field] : SessionValues::lookup($record['session'] ?? [], $field));
 
         return self::formatted(is_array($raw) ? null : $raw, $format, $page);
     }
@@ -751,6 +975,9 @@ class Documents
      */
     public static function keepFor(Meta $form, string $table, int $recordId, ?User $user): void
     {
+        if (AppTester::running()) {
+            return;
+        }
         foreach (MetaParam::where('main_meta_id', $form->id)->where('data_type', Contents::DOCUMENT)->whereNotNull('ref_meta_id')->get() as $param) {
             if (($param->json_config['keep_pdf'] ?? true) === false) {
                 continue;

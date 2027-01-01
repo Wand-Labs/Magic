@@ -6,12 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Models\Meta;
 use App\Models\MetaProcessTransition;
 use App\Models\MetaProcessWorkflow;
+use App\Models\WfmStatus;
 use App\Support\Access;
 use App\Support\ProcessFlow;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 /**
  * A form's or model's process flow, for the builder: its steps (meta_process_workflow) with their
@@ -46,7 +49,7 @@ class ProcessFlowController extends Controller
     /**
      * PUT /metas/{meta}/process-flow
      * {main_at: {x, y}|null,
-     *  steps: [{key, process_id, x, y, behaviours: [{source_path, target_path}]}],
+     *  steps: [{key, process_id, x, y, on_status_id, stop_message, behaviours: [{source_path, target_path}]}],
      *  transitions: [{source: key|null, target: key, criteria: [{field, op, value}]}]}
      * Keys only tie transitions and values to steps within this request; the old flow is
      * replaced. A value from another step comes as "step:key.field" and is kept as
@@ -72,6 +75,8 @@ class ProcessFlowController extends Controller
             'main_at' => ['nullable', 'array'],
             'main_at.x' => ['required_with:main_at', 'integer', 'min:0', 'max:20000'],
             'main_at.y' => ['required_with:main_at', 'integer', 'min:0', 'max:20000'],
+            'steps.*.on_status_id' => ['nullable', 'integer', Rule::exists('wfm_status', 'id')->whereNotNull('workflow_meta_id')],
+            'steps.*.stop_message' => ['nullable', 'string', 'max:500'],
             'steps.*.behaviours' => ['array'],
             'steps.*.behaviours.*.source_path' => ['required', 'string', 'max:255'],
             'steps.*.behaviours.*.target_path' => ['required', 'string', 'max:255'],
@@ -98,12 +103,20 @@ class ProcessFlowController extends Controller
                 }
             }
         }
+        // A step another leads to waits for the same status: when that status goes they go together, none left to run on every new record.
+        foreach ($data['steps'] as $_) {
+            foreach ($data['transitions'] as $t) {
+                if ($t['source'] !== null) {
+                    $data['steps'][$order[$t['target']]]['on_status_id'] = $data['steps'][$order[$t['source']]]['on_status_id'] ?? null;
+                }
+            }
+        }
 
         DB::transaction(function () use ($meta, $data) {
             MetaProcessWorkflow::where('main_process_id', $meta->id)->delete();
             $ids = [];
             foreach ($data['steps'] as $order => $s) {
-                $step = MetaProcessWorkflow::create(['main_process_id' => $meta->id, 'process_id' => $s['process_id'], 'order_number' => $order, 'pos_x' => $s['x'] ?? null, 'pos_y' => $s['y'] ?? null]);
+                $step = MetaProcessWorkflow::create(['main_process_id' => $meta->id, 'process_id' => $s['process_id'], 'order_number' => $order, 'pos_x' => $s['x'] ?? null, 'pos_y' => $s['y'] ?? null, 'on_status_id' => $s['on_status_id'] ?? null, 'stop_message' => $s['stop_message'] ?? null]);
                 $step->behaviours()->createMany(array_map(fn (array $b) => ['source_path' => $b['source_path'], 'target_path' => $b['target_path']], $s['behaviours'] ?? []));
                 $ids[$s['key']] = $step->id;
             }
@@ -126,10 +139,18 @@ class ProcessFlowController extends Controller
         return response()->json($this->flow($meta));
     }
 
-    /** @return array{main_at: mixed, steps: mixed, transitions: mixed} */
+    /** The statuses a step can wait for: those of the workflows over the form's table. */
+    private function statuses(Meta $meta): Collection
+    {
+        return WfmStatus::whereHas('workflow', fn ($q) => $q->whereRaw('LOWER(TRIM(table_name)) = ?', [strtolower(trim((string) $meta->table_name))]))
+            ->orderBy('id')->get(['id', 'name', 'label_name']);
+    }
+
+    /** @return array{statuses: mixed, main_at: mixed, steps: mixed, transitions: mixed} */
     private function flow(Meta $meta): array
     {
         return [
+            'statuses' => $this->statuses($meta),
             'main_at' => $meta->fresh()->json_config['process_main_at'] ?? null,
             'steps' => MetaProcessWorkflow::where('main_process_id', $meta->id)->with(['process:id,code,name,type_id', 'process.type:id,code', 'behaviours'])->orderBy('order_number')->orderBy('id')->get(),
             'transitions' => MetaProcessTransition::where('main_process_id', $meta->id)->orderBy('id')->get(),

@@ -121,7 +121,7 @@ class SessionValues
     }
 
     /** A value by name, ignoring case; $missing when there is none. */
-    private static function lookup(array $values, string $name, mixed $missing = null): mixed
+    public static function lookup(array $values, string $name, mixed $missing = null): mixed
     {
         if (array_key_exists($name, $values)) {
             return $values[$name];

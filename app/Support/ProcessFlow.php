@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Exceptions\FlowStopped;
 use App\Http\Controllers\Api\V1\MetaDataController;
 use App\Models\Meta;
 use App\Models\MetaParam;
@@ -27,6 +28,10 @@ use Throwable;
  * :named parameters, and it passes on the first row its query finds (nothing: all empty).
  * Called inside the main form's transaction: a step refusing stops with 422 and undoes everything.
  *
+ * A step with on_status_id starts instead when a workflow moves the record into that status
+ * (moved()), inside the move's transaction. A get with a stop_message is a check: when its query
+ * finds a row, it refuses with that message, its {columns} filled in from the row.
+ *
  * A behaviour's source_path: "=text" a fixed value, "main.field" the main record's,
  * "stepN.field" what the step with order_number N passed on (empty until it has run), and a
  * bare "field" the record of whatever led to this step.
@@ -41,9 +46,10 @@ class ProcessFlow
     private static int $depth = 0;
 
     /**
+     * @param  int|null  $statusId  the status the record moved into; null when it was just made
      * @return list<array{step_id: int, process_id: int, process: string, id: mixed}> what each step saved
      */
-    public static function run(Meta $main, object $record, ?User $actor): array
+    public static function run(Meta $main, object $record, ?User $actor, ?int $statusId = null): array
     {
         $steps = MetaProcessWorkflow::where('main_process_id', $main->id)->with(['process.type', 'behaviours'])->orderBy('order_number')->orderBy('id')->get()->keyBy('id');
         if ($steps->isEmpty()) {
@@ -57,12 +63,12 @@ class ProcessFlow
         // Each entry: the step to run and the record it takes its values from.
         $queue = [];
         foreach ($steps as $step) {
-            if (! in_array($step->id, $led, true)) {
+            if (! in_array($step->id, $led, true) && $step->on_status_id === $statusId) {
                 $queue[] = [$step, $record];
             }
         }
         foreach ($transitions->whereNull('source_id') as $t) {
-            if ($steps->has($t->target_id) && Notifier::conditionsMet($t->criteria ?? [], $record)) {
+            if (($steps[$t->target_id]->on_status_id ?? null) === $statusId && $steps->has($t->target_id) && Notifier::conditionsMet($t->criteria ?? [], $record)) {
                 $queue[] = [$steps[$t->target_id], $record];
             }
         }
@@ -90,6 +96,16 @@ class ProcessFlow
         return $ran;
     }
 
+    /** Runs the steps that wait for this status, of every form and model over the workflow's table. */
+    public static function moved(string $table, object $record, int $statusId, ?User $actor): void
+    {
+        $mains = Meta::whereIn('id', MetaProcessWorkflow::where('on_status_id', $statusId)->select('main_process_id'))
+            ->whereRaw('LOWER(TRIM(table_name)) = ?', [strtolower($table)])->orderBy('id')->get();
+        foreach ($mains as $main) {
+            self::run($main, $record, $actor, $statusId);
+        }
+    }
+
     /**
      * Saves one step's form (or runs its stage query or get) with the values its behaviours
      * give, or stops with 422 naming the step.
@@ -113,11 +129,18 @@ class ProcessFlow
                     return (object) ($values + ['affected' => StageQuery::run($step->process, $values, $actor)['affected']]);
                 }
                 if ($type === 'get') {
-                    return MetaDataController::fillAs($actor, $step->process, $values);
+                    $found = MetaDataController::fillAs($actor, $step->process, $values);
+                    if (filled($step->stop_message) && (array) $found !== []) {
+                        throw new FlowStopped(preg_replace_callback('/\{(\w+)\}/', fn (array $m) => (string) ($found->{$m[1]} ?? ''), $step->stop_message));
+                    }
+
+                    return $found;
                 }
 
                 return RecordLog::as('process_flow', fn () => MetaDataController::storeAs($actor, $step->process, $values));
             });
+        } catch (FlowStopped $e) {
+            throw $e;
         } catch (Throwable $e) {
             abort(422, "{$step->process->name}: ".MetaDataController::failure($e));
         } finally {

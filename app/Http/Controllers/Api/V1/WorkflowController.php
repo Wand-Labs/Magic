@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Meta;
+use App\Models\MetaProcessWorkflow;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Models\WfmStatus;
@@ -14,6 +15,7 @@ use App\Support\Access;
 use App\Support\Criteria;
 use App\Support\ModelColumns;
 use App\Support\Notifier;
+use App\Support\ProcessFlow;
 use App\Support\Realtime;
 use App\Support\RoleLog;
 use App\Support\Translations;
@@ -105,6 +107,9 @@ class WorkflowController extends Controller
         Access::requireAdmin($request->user());
         $used = WfmStatusLog::where('status_id', $status->id)->orWhere('prev_status_id', $status->id)->exists();
         abort_if($used, 422, 'Records have been in this status, so it stays in their history. Remove its transitions instead.');
+        // Without its first step, the rest of a flow would run on every new record.
+        $flow = Meta::whereIn('id', MetaProcessWorkflow::where('on_status_id', $status->id)->select('main_process_id'))->value('name');
+        abort_if($flow !== null, 422, __('The process flow of ":name" runs steps when a record moves here. Change those steps first.', ['name' => $flow]));
 
         $status->delete();
 
@@ -169,7 +174,8 @@ class WorkflowController extends Controller
 
     /**
      * POST /workflows/{meta}/records/{id}/move {transition_id, source_id?}
-     * Checks the move again (the record may have changed), sets status_id and logs it, then
+     * Checks the move again (the record may have changed), sets status_id, logs it and runs the
+     * process flow steps that wait for the status (one refusing undoes the move), then
      * tells whoever may take the next step.
      */
     public function move(Request $request, Meta $meta, int $id): JsonResponse
@@ -208,6 +214,7 @@ class WorkflowController extends Controller
                 'created_by' => $request->user()?->id,
                 'time_spent' => $last?->created_at ? (int) $last->created_at->diffInSeconds($now, true) : null,
             ]);
+            ProcessFlow::moved($table, DB::table($table)->where('id', $id)->first(), $transition->next_status_id, $request->user());
 
             return $transition;
         });
@@ -354,6 +361,7 @@ class WorkflowController extends Controller
             'label_name' => ['nullable', 'string', 'max:255'],
             'color' => ['nullable', 'string', 'max:30'],
             'meta_id' => ['nullable', 'integer', 'exists:metas,id'],
+            'is_locked' => ['sometimes', 'boolean'],
         ]);
     }
 

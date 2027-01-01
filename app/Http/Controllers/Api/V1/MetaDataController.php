@@ -33,6 +33,7 @@ use App\Support\ProcessFlow;
 use App\Support\QueryDesign;
 use App\Support\RecordChecks;
 use App\Support\RecordLog;
+use App\Support\RichText;
 use App\Support\SecretFields;
 use App\Support\SessionValues;
 use App\Support\UserSettings;
@@ -51,6 +52,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
@@ -538,6 +540,10 @@ class MetaDataController extends Controller
                     return $statuses[$value] ?? $value;
                 }
 
+                if ($p->render_type === RichText::RENDER_TYPE) {
+                    return RichText::plain((string) $value);
+                }
+
                 return $names->has($p->field_path) ? ($names[$p->field_path][$value] ?? $value) : $value;
             })->all();
             if ($withStatus) {
@@ -864,8 +870,13 @@ class MetaDataController extends Controller
         $row = $this->withoutHidden(DB::table($source['table'])->select($source['columns'])->where($source['key'], $id), $source, $request)->first();
 
         abort_if(! $row, 404, 'Record not found.');
+        $row = $this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0];
+        // Its form only shows it then.
+        if ($locked = WfmStatus::locking($source['table'], DB::table($source['table'])->where($source['key'], $id)->first())) {
+            $row->_locked = $locked->label_name ?: $locked->name;
+        }
 
-        return response()->json($this->withFiles($request, $meta, [GeneralLedger::attach($meta, $source['table'], $this->withDetails($row, $this->details($meta), $id), $id)], $source['key'])[0]);
+        return response()->json($row);
     }
 
     /** A settings form's values (UserSettings), whatever record id is asked for; $save keeps the ones sent first. */
@@ -1057,6 +1068,7 @@ class MetaDataController extends Controller
         }
 
         $before = DB::table($source['table'])->where($source['key'], $id)->first();
+        WfmStatus::requireUnlocked($source['table'], $before);
         $all = $this->details($meta);
         $details = $this->applicable($all, $request, $before);
         $request->merge($this->withDefaults($request->all(), $source, $details, $request->user(), false));
@@ -1102,6 +1114,7 @@ class MetaDataController extends Controller
         abort_unless($this->withoutHidden(DB::table($source['table'])->where($source['key'], $id), $source, $request)->exists(), 404, 'Record not found.');
         $details = $this->details($meta);
         $before = DB::table($source['table'])->where($source['key'], $id)->first();
+        WfmStatus::requireUnlocked($source['table'], $before);
         $logged = RecordLog::enabled($meta) ? $this->tree($source, $details, $id) : null;
         $deleted = RecordLog::saving(fn () => $this->write(fn () => DB::transaction(function () use ($source, $details, $id, $meta, $logged, $request) {
             foreach ($details as $detail) {
@@ -1678,7 +1691,7 @@ class MetaDataController extends Controller
         $data = array_intersect_key($valid, array_flip($source['columns']));
         $this->checkOptions($source['params'], $data);
         $data = RecordChecks::run($source['table'], SecretFields::changed($source['params'], $source['table'], $data), $id);
-        $data = SecretFields::encrypted($source['params'], $source['table'], $data);
+        $data = RichText::cleaned($source['params'], SecretFields::encrypted($source['params'], $source['table'], $data));
 
         $lines = $this->checkLines($details, $valid);
 
@@ -1733,7 +1746,7 @@ class MetaDataController extends Controller
             foreach ($lines[$detail['field']] as $i => $line) {
                 $at = $detail['one'] ? "{$prefix}{$detail['field']}." : "{$prefix}{$detail['field']}.{$i}.";
                 $this->checkOptions($detail['source']['params'], $line, $at);
-                $lines[$detail['field']][$i] = array_merge($line, $this->checkLines($detail['details'], $line, $at));
+                $lines[$detail['field']][$i] = array_merge(RichText::cleaned($detail['source']['params'], $line), $this->checkLines($detail['details'], $line, $at));
             }
         }
 
@@ -1790,7 +1803,8 @@ class MetaDataController extends Controller
             $message = str_contains($e->getMessage(), 'foreign key') || str_contains($e->getMessage(), 'FOREIGN KEY')
                 ? 'Other records still use this one, so it cannot be changed or deleted.'
                 : 'The database refused this change.';
-            abort(422, $message);
+            // With its cause, which a test of the app tells its builder (AppTester).
+            throw new HttpException(422, $message, $e);
         }
     }
 

@@ -110,6 +110,16 @@ class DocumentTest extends TestCase
         $this->getJson("/api/metas/{$form->id}/data/{$this->order['id']}/pdf")->assertStatus(422);
     }
 
+    public function test_the_footer_says_how_many_pages_there_are(): void
+    {
+        $record = Documents::sample($this->report);
+        $pdf = Documents::pdf($this->report, Documents::starter($this->report), [$record, $record, $record]);
+
+        preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $pdf, $streams);
+        $text = implode('', array_map(fn ($s) => (string) @gzuncompress($s), $streams[1]));
+        $this->assertStringContainsString(mb_convert_encoding('of 3', 'UTF-16BE', 'UTF-8'), $text);
+    }
+
     public function test_images_upload_for_admins_and_only_images(): void
     {
         Storage::fake('local');

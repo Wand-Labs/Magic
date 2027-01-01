@@ -6,14 +6,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** One step of a process flow: the form, stage query or get (process_id) run after the main form saves. */
+/**
+ * One step of a process flow: the form, stage query or get (process_id) run after the main form saves,
+ * or with on_status_id when its record moves into that status. stop_message (a get): when it finds a
+ * row, everything is undone and people read this.
+ */
 class MetaProcessWorkflow extends Model
 {
     protected $table = 'meta_process_workflow';
 
-    protected $fillable = ['main_process_id', 'process_id', 'order_number', 'pos_x', 'pos_y'];
+    protected $fillable = ['main_process_id', 'process_id', 'order_number', 'pos_x', 'pos_y', 'on_status_id', 'stop_message'];
 
-    protected $casts = ['order_number' => 'integer', 'pos_x' => 'integer', 'pos_y' => 'integer'];
+    protected $casts = ['on_status_id' => 'integer', 'order_number' => 'integer', 'pos_x' => 'integer', 'pos_y' => 'integer'];
 
     public function process(): BelongsTo
     {
